@@ -468,6 +468,39 @@ export async function kickWifiClient(ifname: string, mac: string, client: UbusCl
   await client.call(`hostapd.${ifname}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 5000 });
 }
 
+export interface NeighborRow {
+  ip: string;
+  mac: string;
+  dev: string;
+  state: 'reachable' | 'stale' | 'permanent' | 'incomplete' | 'other';
+}
+
+/**
+ * Live IPv4 neighbour (ARP) table via `flux.clients get` (netlink RTM_GETNEIGH), falling back to
+ * `/proc/net/arp` only when the helper is absent. On OpenWrt 25.12 `/proc/net` is a symlink to
+ * `self/net`, so rpcd denies `file.read /proc/net/arp` after realpath() (HW-188).
+ */
+export async function getNeighbors(client: UbusClient = defaultUbusClient): Promise<NeighborRow[]> {
+  try {
+    const k = await callChecked(FluxClients, 'flux.clients', 'get', {}, {}, client);
+    if (k.available) {
+      return k.neighbors.map((n) => ({
+        ip: n.ip,
+        mac: n.mac.toUpperCase(),
+        dev: n.dev,
+        state: n.nud
+      }));
+    }
+  } catch { /* helper unavailable: fall back below */ }
+  const arp = await readFileText('/proc/net/arp', client);
+  return parseArpTable(arp).map((a) => ({
+    ip: a.ip,
+    mac: a.mac.toUpperCase(),
+    dev: a.dev,
+    state: 'reachable' as const
+  }));
+}
+
 /** Parse /proc/net/arp so static-IP devices without DHCP leases are still discovered. */
 async function readArpTable(client: UbusClient = defaultUbusClient): Promise<{ entries: ArpEntry[]; ok: boolean }> {
   try {
@@ -765,6 +798,101 @@ export function logTimeMs(t: number): number {
   if (t > 1e11) return t;
   return t * 1000;
 }
+export interface KernelRoute {
+  iface: string;
+  target: string;
+  gateway: string;
+  /** Lower wins. Known for the routes of the kernel only. */
+  metric?: number;
+}
+
+/**
+ * /proc/net/route prints addresses in the byte order of the processor: reversed on most routers, as written on
+ * big-endian ones (ath79, some MIPS). A netmask tells which: its ones are at the left end only when nothing is reversed.
+ */
+const isBigEndianTable = (masks: readonly string[]): boolean =>
+  masks.some((m) => /^1+0+$/.test((parseInt(m, 16) >>> 0).toString(2).padStart(32, '0')));
+
+const hexIp4 = (hex: string, bigEndian: boolean): string => {
+  if (!/^[0-9a-f]{8}$/i.test(hex)) return '';
+  const bytes = [0, 2, 4, 6].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return (bigEndian ? bytes : bytes.reverse()).join('.');
+};
+
+const hexMaskPrefix = (hex: string): number => {
+  const n = parseInt(hex, 16) >>> 0;
+  let bits = 0;
+  for (let i = 0; i < 32; i++) if ((n >>> i) & 1) bits++;
+  return bits;
+};
+
+/** Parse /proc/net/route into human-readable routes (LOG-03). */
+export function parseKernelRoutes(text: string): KernelRoute[] {
+  const out: KernelRoute[] = [];
+  const rows = text.split('\n').slice(1).map((line) => line.trim().split(/\s+/));
+  const bigEndian = isBigEndianTable(rows.map((c) => c[7] ?? '').filter((m) => m.length === 8));
+  for (const cols of rows) {
+    const [iface = '', dest = '', gw = '', , , , metric = '', mask = ''] = cols;
+    if (!iface || dest.length !== 8 || mask.length !== 8) continue;
+    const targetIp = hexIp4(dest, bigEndian);
+    const gwIp = hexIp4(gw, bigEndian);
+    if (!targetIp) continue;
+    out.push({
+      iface,
+      target: `${targetIp}/${hexMaskPrefix(mask)}`,
+      gateway: !gwIp || gwIp === '0.0.0.0' ? 'direct' : gwIp,
+      metric: Number(metric) || 0
+    });
+  }
+  return out;
+}
+
+/** The device the router sends internet traffic to now, '' when unknown. */
+export function defaultRouteDevice(routes: readonly KernelRoute[]): string {
+  const all = routes.filter((r) => r.target === '0.0.0.0/0');
+  return all.reduce<KernelRoute | undefined>((best, r) => (!best || (r.metric ?? 0) < (best.metric ?? 0) ? r : best), undefined)?.iface ?? '';
+}
+
+/** Merge kernel /proc/net/route entries with netifd interface routes without duplicates. */
+export function mergeRoutes(kernel: KernelRoute[], ifaces: readonly InterfaceStatus[]): KernelRoute[] {
+  const out = [...kernel];
+  const seen = new Set(kernel.map((r) => `${r.iface}|${r.target}|${r.gateway}`));
+  for (const iface of ifaces) {
+    for (const rt of iface.route) {
+      const item = { iface: iface.interface ?? '', target: `${rt.target}/${rt.mask ?? 0}`, gateway: rt.nexthop || 'direct' };
+      const key = `${item.iface}|${item.target}|${item.gateway}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+/** Kernel IPv4 routing table from /proc/self/net/route (rpcd symlink-safe path, as HW-188). */
+export async function getKernelRoutes(client: UbusClient = defaultUbusClient): Promise<KernelRoute[]> {
+  try {
+    const text = await readFileText('/proc/self/net/route', client, { retries: 0 });
+    return parseKernelRoutes(text);
+  } catch {
+    const text = await readFileText('/proc/net/route', client, { retries: 0 }).catch(() => '');
+    return text ? parseKernelRoutes(text) : [];
+  }
+}
+
+/** Any up non-LAN interface address in 100.64.0.0/10 (Tailscale CGNAT clash, TS-02). */
+export async function findCgnatUplinkIp(client: UbusClient = defaultUbusClient): Promise<string> {
+  const d = await callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client);
+  for (const iface of d.interface) {
+    if (!iface.up || iface.interface === 'lan' || iface.interface === 'loopback') continue;
+    if (/^tailscale/.test(iface.l3_device || iface.device || '')) continue; // its own address, not the provider's
+    const hit = iface['ipv4-address'].find((a) => isCgnatIp(a.address));
+    if (hit?.address) return hit.address;
+  }
+  return '';
+}
+
 export function formatClock(ms: number): string {
   if (!ms) return '';
   const d = new Date(ms);

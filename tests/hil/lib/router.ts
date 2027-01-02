@@ -58,14 +58,14 @@ export function assertOwnerPackagesStay(ip: string, cmd: string): void {
 export function sh(ip: string, cmd: string, timeoutMs = 60_000): string {
   assertNotEmptyConfig(cmd);
   assertOwnerPackagesStay(ip, cmd);
-  return execFileSync('ssh', [...SSH_OPTS, `root@${ip}`, ownWifi(ip, cmd)], { encoding: 'utf8', timeout: timeoutMs }).trimEnd();
+  return execFileSync('ssh', [...SSH_OPTS, `root@${ip}`, ownWifi(ip, cmd)], { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32e6 }).trimEnd();
 }
 
 /** Run a shell command on the router with `input` on its stdin (e.g. a `uci import` snapshot). */
 export function shIn(ip: string, cmd: string, input: string, timeoutMs = 60_000): string {
   assertNotEmptyConfig(cmd, input);
   assertOwnerPackagesStay(ip, cmd);
-  return execFileSync('ssh', [...SSH_OPTS, `root@${ip}`, cmd], { encoding: 'utf8', timeout: timeoutMs, input }).trimEnd();
+  return execFileSync('ssh', [...SSH_OPTS, `root@${ip}`, cmd], { encoding: 'utf8', timeout: timeoutMs, input, maxBuffer: 32e6 }).trimEnd();
 }
 
 /** Like sh() but returns null instead of throwing (unreachable router, non-zero exit). */

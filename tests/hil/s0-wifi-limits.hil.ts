@@ -4,13 +4,13 @@
 // Radios the lab does not have are made up in the router's answers (changeReply): the page's code is the real one.
 import { test, expect, type Page } from '@playwright/test';
 import { putBoth, takeBoth, type Both } from './lib/both';
-import { changeReply } from './lib/changeReply';
+import { changeReplies } from './lib/changeReply';
 import { COLUMN, DUT, PEER, expectColumn } from './lib/dut';
 import { makeNet } from './lib/ownNet';
 import { proof } from './lib/proof';
 import { readShownQr, wifiFields } from './lib/qrRead';
 import { backTo } from './lib/refused';
-import { sh, trySh, uciChanges, uciGet, waitFor } from './lib/router';
+import { sh, trySh, ubus, uciChanges, uciGet, waitFor } from './lib/router';
 import { netOnAir } from './lib/testNets';
 import { openBand, openRoute, signIn, toasts } from './lib/ui';
 import { cleanupProbe, probeWifi } from './lib/wifiClient';
@@ -114,7 +114,8 @@ test('@mutate @wlimits WIFI-02 passwords at the limits', async ({ page }) => {
   proof('WIFI-02', 'a space, a quote, a backslash and an umlaut are refused, the message names them');
 
   const joins = async (key: string) => {
-    await choose(page, '2.4 GHz', NAME);
+    const shown = await nameField(page).inputValue().catch(() => '');
+    if (shown !== NAME) await choose(page, '2.4 GHz', NAME);
     await keyField(page).fill(key);
     await apply(page);
     expect(opt(sec, 'key') === key, 'saved as typed').toBe(true);
@@ -193,27 +194,37 @@ test('@mutate @wlimits WIFI-10 a radio without networks', async ({ page }) => {
 type Sections = Record<string, Record<string, unknown>>;
 /** The page sees other radios than there are: `change` gets the sections of the wireless settings. */
 async function otherRadios(page: Page, change: (s: Sections) => Sections): Promise<() => number> {
-  const names = () => sh(DUT, "uci show wireless | sed -n 's/^wireless\\.\\([^.]*\\)=wifi-device$/\\1/p'").split('\n');
-  let left: Sections = {};
-  const n = await changeReply(page, 'uci', 'get', (args, data) => {
-    const d = data as { values?: Sections };
-    if (args['config'] !== 'wireless' || args['section'] || !d.values) return data;
-    left = change(structuredClone(d.values));
-    return { ...d, values: left };
-  });
-  const all = names();
-  await changeReply(page, 'network.wireless', 'status', (_args, data) => {
+  const real = ubus<{ values?: Sections }>(DUT, 'uci', 'get', { config: 'wireless' }).values ?? {};
+  const all = Object.entries(real)
+    .filter(([, v]) => v['.type'] === 'wifi-device')
+    .map(([k]) => k);
+  const next = change(structuredClone(real));
+  const wirelessChange = (_args: Record<string, unknown>, data: unknown) => {
     const d = data as Record<string, { config?: Record<string, unknown> }>;
     return Object.fromEntries(
       Object.entries(d)
-        .filter(([r]) => !all.includes(r) || !Object.keys(left).length || left[r])
+        .filter(([r]) => !all.includes(r) || !Object.keys(next).length || next[r])
         .map(([r, v]) => [
           r,
-          { ...v, config: { ...v.config, ...(left[r]?.['band'] ? { band: left[r]['band'] } : {}) } }
+          { ...v, config: { ...v.config, ...(next[r]?.['band'] ? { band: next[r]['band'] } : {}) } }
         ])
     );
-  });
-  return n;
+  };
+  const [n] = await changeReplies(page, [
+    [
+      'uci',
+      'get',
+      (args, data) => {
+        const d = data as { values?: Sections };
+        if (args['config'] !== 'wireless' || args['section'] || !d.values) return data;
+        return { ...d, values: change(structuredClone(d.values)) };
+      }
+    ],
+    ['network.wireless', 'status', wirelessChange],
+    // OpenWrt 25.12 netifd rejects network.wireless.status over /ubus; wirelessStatus() falls back here.
+    ['luci-rpc', 'getWirelessDevices', wirelessChange]
+  ]);
+  return n!;
 }
 const without = (s: Sections, radio: string) =>
   Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== radio && v['device'] !== radio));
@@ -397,12 +408,13 @@ test('@mutate @wlimits WIFI-18 changes staged in LuCI stop the Apply', async ({ 
     sh(DUT, `uci set wireless.${sec}.maxassoc=9`);
     await nameField(page).fill(`${NAME}-2`);
     await main(page).getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(page.locator('.toast-msg').first()).toContainText(
-      'Pending uncommitted Wi-Fi changes exist outside Flux',
-      {
-        timeout: 30_000
-      }
-    );
+    // wirelessPreflight warns in Confirm wireless change first; confirming hits runWirelessTx's hard refusal.
+    const confirmDlg = page.getByRole('dialog', { name: 'Confirm wireless change' });
+    await expect(confirmDlg).toBeVisible({ timeout: 30_000 });
+    await confirmDlg.getByRole('button', { name: 'Apply with rollback timer' }).click();
+    await expect(
+      page.locator('.toast-msg').filter({ hasText: 'Pending uncommitted Wi-Fi changes exist outside Flux' }).first()
+    ).toBeVisible({ timeout: 30_000 });
     expect(sh(DUT, 'md5sum /etc/config/wireless'), 'nothing written').toBe(md5);
     expect(sh(DUT, 'uci changes wireless'), 'the change of LuCI is still there, alone').toBe(
       `wireless.${sec}.maxassoc='9'`

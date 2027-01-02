@@ -1,14 +1,46 @@
 import { tr } from './i18n';
-import { uciSet, uciAdd, uciDelete } from './ubus';
-import { getUciConfig } from './schemas';
+import { uciSet, uciAdd, uciDelete, defaultUbusClient, type UbusClient } from './ubus';
+import { InterfaceDump, callChecked, getUciConfig } from './schemas';
 import { isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
+import { findWan6Section } from './wan';
+export { findWan6Section };
 
 // Simplified IPv6 control: enable/disable the IPv6 WAN, and choose how the LAN
 // hands out IPv6 (off / server / relay). Maps to network.wan6 + dhcp.lan ra/dhcpv6.
 // In server mode the router can also announce specific IPv6 DNS servers to
 // clients (RA + DHCPv6) via the dhcp.lan `dns` list; empty = announce itself.
 export interface Ipv6Cfg { wanEnabled: boolean; lanMode: string; hasWan6: boolean; dns: string[]; }
+export interface Ipv6WanStatus { delegatedPrefixes: string[]; hasGlobalAddress: boolean; missingPrefix: boolean; }
+
+const EMPTY_STATUS: Ipv6WanStatus = { delegatedPrefixes: [], hasGlobalAddress: false, missingPrefix: false };
+
+/** Reads delegated prefix(es) and missing-prefix state for the IPv6 WAN interface from `network.interface dump`. */
+export function ipv6WanStatus(dump: InterfaceDump | null, wan6Name: string): Ipv6WanStatus {
+  const iface = dump?.interface.find((i) => i.interface === wan6Name);
+  if (!iface) return EMPTY_STATUS;
+  const delegatedPrefixes = (iface['ipv6-prefix'] ?? [])
+    .filter((p) => Boolean(p.address))
+    .map((p) => `${p.address}/${p.mask ?? 64}`);
+  const hasGlobalAddress = (iface['ipv6-address'] ?? []).some(
+    (a) => Boolean(a.address) && !/^fe[89ab]/i.test(a.address ?? '')
+  );
+  return {
+    delegatedPrefixes,
+    hasGlobalAddress,
+    missingPrefix: Boolean(iface.up && hasGlobalAddress && delegatedPrefixes.length === 0)
+  };
+}
+
+/** Fetches live IPv6 WAN prefix status; returns empty status if the router dump is unavailable. */
+export async function loadIpv6Status(client: UbusClient = defaultUbusClient): Promise<Ipv6WanStatus> {
+  const [net, dump] = await Promise.all([
+    getUciConfig('network', client),
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null)
+  ]);
+  const wan6 = findWan6Section(net);
+  return wan6 ? ipv6WanStatus(dump, wan6) : EMPTY_STATUS;
+}
 
 /** Normalize a UCI value that may be a string or an array into string[]. */
 function toList(v: unknown): string[] {
@@ -18,16 +50,6 @@ function toList(v: unknown): string[] {
 }
 
 type Sections = Record<string, Record<string, unknown>>;
-
-/** The IPv6 WAN interface: the dhcpv6 interface (preferring one named wan6); '' when none exists. */
-export function findWan6Section(netVals: Sections): string {
-  const isIf = (id: string) => netVals?.[id]?.['.type'] === 'interface';
-  if (isIf('wan6')) return 'wan6';
-  for (const [id, s] of Object.entries(netVals ?? {})) {
-    if (s?.['.type'] === 'interface' && String(s.proto ?? '') === 'dhcpv6') return id;
-  }
-  return '';
-}
 
 /** The odhcpd/dnsmasq `dhcp` section serving the LAN: section `lan`, else the one with interface `lan`. */
 export function findLanDhcpSection(dhcpVals: Sections): string {

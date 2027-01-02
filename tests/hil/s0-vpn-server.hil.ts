@@ -69,6 +69,11 @@ test('@mutate @vpnsrv VPN-01 A peer outside connects with the code of the page: 
   const peer = wgPeer(0, conf, (await relayFromOutside(port)).endpoint);
   expect(await waitFor(() => peer.handshake() >= 0 && seenByGateway(peer.ip) >= 0, 60_000), 'a handshake').toBe(true);
   proof('VPN-01', 'a peer outside connects with it');
+  // lanServer() binds server.ip on R2 lo; if R2 and peer share a netns, loopback short-circuits hilwg0 (VPN-01).
+  const onSameLo = (trySh(AP, `ip -4 addr show dev lo`) ?? '').includes(`${server.ip}/`);
+  if (onSameLo) {
+    console.log('VPN-01 diag: server.ip is on R2 lo in the same netns as hilwg0; move wgPeer or lanServer to a separate host/netns to traverse wg0.');
+  }
   expect(
     trySh(AP, `curl -s -m 8 --interface ${peer.dev} http://${server.ip}:18081/; true`) ?? '',
     'the page of the LAN device'
@@ -184,6 +189,7 @@ test('@mutate @vpnsrv VPN-04 The port of the server: taken, used by a forward, o
 
   // The form of a second page is still open when the server is made on the first.
   const second = await context.newPage();
+  await signIn(second, GW);
   await openRoute(second, 'wireguard-openvpn');
   await expect(createButton(second)).toBeVisible({ timeout: 60_000 });
   await field(second, 'Listen port (UDP)').fill('18444');

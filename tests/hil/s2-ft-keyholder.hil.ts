@@ -16,6 +16,7 @@ const OLD = "\toption ft_psk_generate_local '1'";
 /** Fix all also takes away the roaming code that every name once shared, when a router still has it. */
 const withoutOld = (t: string) =>
   t
+    .replace(/\n+$/, '')
     .split('\n')
     .filter((l) => l !== OLD && !/mobility_domain '4f57'/i.test(l))
     .join('\n');
@@ -152,7 +153,12 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
     }
     expect(good, 'Mesh card: All good').toBe(true);
     proofBoth('RH2', 'both routers share their roaming keys, All good');
-    for (const ip of [GW, AP]) expect(withoutOld(raw(ip)) === withoutOld(start[ip]!), `${ip}: as before the old option`).toBe(true);
+    for (const ip of [GW, AP]) {
+      const cur = withoutOld(raw(ip));
+      const orig = withoutOld(start[ip]!);
+      if (cur !== orig) console.log(`RH2 ${ip} differs from start:\n--- start ---\n${orig}\n--- now ---\n${cur}`);
+      expect(cur === orig, `${ip}: as before the old option`).toBe(true);
+    }
     console.log(`RH2 done: R1 hostapd ft0/r0kh ${hostapdFt(GW).join('/')}, R2 ${hostapdFt(AP).join('/')}`);
   } finally {
     putBack();

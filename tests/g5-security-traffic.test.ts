@@ -65,16 +65,18 @@ test('addWgClient keeps PSK/DNS/extra peers and does not overwrite an existing i
     uci: { network: { vpnc_home: { '.type': 'interface', proto: 'wireguard' } }, firewall: {} }
   });
   try {
+    const k1 = 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=';
+    const k2 = 'u4L7M3Z9R2P1Q8W5V0X6Y2C4B7N9M1K3J5H7G9F2D4A=';
     await addWgClient(
       'Home',
-      `[Interface]\nPrivateKey = P\nAddress = 10.0.0.2/32\nDNS = 10.0.0.1\n[Peer]\nPublicKey = K1\nPresharedKey = S1\nEndpoint = h.example:1234\nAllowedIPs = 0.0.0.0/0\n[Peer]\nPublicKey = K2\nAllowedIPs = 10.1.0.0/16\n`
+      `[Interface]\nPrivateKey = ${k1}\nAddress = 10.0.0.2/32\nDNS = 10.0.0.1\n[Peer]\nPublicKey = ${k1}\nPresharedKey = ${k2}\nEndpoint = h.example:1234\nAllowedIPs = 0.0.0.0/0\n[Peer]\nPublicKey = ${k2}\nAllowedIPs = 10.1.0.0/16\n`
     );
     assert.equal(router.uci.network.vpnc_home.proto, 'wireguard');
     const created = router.uci.network.vpnc_home_2;
     assert.deepEqual(created.dns, ['10.0.0.1']);
     const peers = Object.values(router.uci.network).filter((s) => s['.type'] === 'wireguard_vpnc_home_2');
     assert.equal(peers.length, 2);
-    assert.equal(peers[0].preshared_key, 'S1');
+    assert.equal(peers[0].preshared_key, k2);
   } finally {
     router.restore();
   }

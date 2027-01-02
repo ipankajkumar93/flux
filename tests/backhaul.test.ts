@@ -99,8 +99,10 @@ async function house(over: Partial<Ap> = {}, gatewayWifi = wifi()) {
     if (object === 'uci' && method !== 'get' && method !== 'changes') ap.log.push(method);
     switch (`${object}.${method}`) {
       case 'uci.get':
+      case 'flux.config.get':
         return ok({ values: structuredClone(cfg) });
       case 'uci.changes':
+      case 'flux.config.changes':
         return ok({ changes: ap.changes });
       case 'uci.add':
         cfg[sec] = { '.type': p.type, ...(p.values as Section) };

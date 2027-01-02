@@ -6,7 +6,7 @@
 // - unknown fields are kept (looseObject).
 import * as v from 'valibot';
 import { withoutRouterLinks } from './routerLinks';
-import { UbusError, UBUS_MALFORMED, defaultUbusClient, type BatchResult, type CallOptions, type UbusClient } from './ubus';
+import { UbusError, UBUS_MALFORMED, defaultUbusClient, readUci, type BatchResult, type CallOptions, type UbusClient } from './ubus';
 
 // ---- Lenient field helpers ---------------------------------------------------------------------
 const isPlain = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -257,7 +257,9 @@ export const MeshStatus = reply({
   gateway_ip: str,
   hostname: str,
   /** Adopted AP: the Gateway's Guest/IoT Wi-Fi here, "guest:ok iot:blocked"; missing from an older flux-mesh. */
-  nets: str
+  nets: str,
+  /** True while a fresh rpcd rollback snapshot exists (COMBO-07: block cross-tab AP sync until kept/reverted). */
+  rollback_pending: bool
 });
 /** `flux.mesh info`: steering daemons present (`usteer`/`dawn` truthy) and running. */
 export const MeshInfo = reply({ usteer_active: bool, dawn_active: bool, wnm: bool, erase_on_leave: bool });
@@ -330,10 +332,13 @@ export const MonitorCapabilities = reply({
   /** Wi-Fi networks each radio can run at once, by phy name; empty without Wi-Fi or on an older helper. */
   apLimits: v.fallback(v.optional(v.record(v.string(), v.pipe(v.number(), v.integer(), v.minValue(1))), {}), {}),
   /** Flow offloading as the firewall loaded it; null on an older helper. */
-  offload: v.fallback(v.nullable(v.picklist(['hardware', 'software', 'off'])), null)
+  offload: v.fallback(v.nullable(v.picklist(['hardware', 'software', 'off'])), null),
+  /** True when SQM reports an active shaping state file (/var/run/sqm/*.state). */
+  sqmActive: bool
 });
 export const MonitorStatus = reply({
   available: v.optional(v.unknown()),
+  eventsOrdered: bool,
   events: list(v.unknown()),
   results: list(v.unknown()),
   job: MonitorJob,
@@ -452,13 +457,21 @@ export async function callChecked<S extends v.GenericSchema>(
   return parseReply(schema, await client.call<unknown>(object, method, params, opts), `${object}.${method}`);
 }
 
+async function callUciGet<S extends v.GenericSchema>(
+  schema: S,
+  args: { config: string; section?: string; option?: string },
+  client: UbusClient
+): Promise<v.InferOutput<S>> {
+  return parseReply(schema, await readUci((object, method, params) => client.call(object, method, params), args), `uci.get ${args.config}`);
+}
+
 /** Checked `uci get {config, section}`: the section's options. NOT_FOUND (missing section) still throws. */
 export async function getUciSection(
   config: string,
   section: string,
   client: UbusClient = defaultUbusClient
 ): Promise<UciSection> {
-  return (await callChecked(UciSectionReply, 'uci', 'get', { config, section }, {}, client)).values;
+  return (await callUciGet(UciSectionReply, { config, section }, client)).values;
 }
 
 /** Checked `uci get {config, section, option}`: the raw value (undefined when unset). Errors still throw. */
@@ -468,7 +481,7 @@ export async function getUciOption(
   option: string,
   client: UbusClient = defaultUbusClient
 ): Promise<unknown> {
-  return (await callChecked(UciOptionReply, 'uci', 'get', { config, section, option }, {}, client)).value;
+  return (await callUciGet(UciOptionReply, { config, section, option }, client)).value;
 }
 
 /** Checked `file.read`: the file text ('' when the reply carries none). Errors (e.g. NOT_FOUND) still throw. */
@@ -509,12 +522,23 @@ export async function getUciConfig(
   config: string,
   client: UbusClient = defaultUbusClient
 ): Promise<Record<string, UciSection>> {
-  return (await callChecked(UciConfigReply, 'uci', 'get', { config }, {}, client)).values;
+  return (await callUciGet(UciConfigReply, { config }, client)).values;
 }
 /** The same with the hidden links between routers: for restoring a saved copy and for Wireless Backhaul itself. */
 export async function getWholeUciConfig(
   config: string,
   client: UbusClient = defaultUbusClient
 ): Promise<Record<string, UciSection>> {
-  return (await callChecked(UciWholeConfigReply, 'uci', 'get', { config }, {}, client)).values;
+  return (await callUciGet(UciWholeConfigReply, { config }, client)).values;
 }
+
+/** `flux.ddns status` (DDNS-01 / DDNS-02): sanitized per-service status without raw URLs or secrets. */
+export const DdnsStatusEntry = v.looseObject({
+  state: str,
+  lastIp: str,
+  lastUpdate: str,
+  error: str
+});
+export const DdnsStatusReply = reply({
+  services: v.optional(v.record(v.string(), DdnsStatusEntry))
+});

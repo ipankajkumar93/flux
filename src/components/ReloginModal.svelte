@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
+  import { closing } from '../lib/uiMotion';
   import { tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import PasswordInput from './PasswordInput.svelte';
@@ -46,7 +47,7 @@
 </script>
 
 {#if $reloginRequired}
-  <div class="overlay rl-overlay">
+  <div class="overlay rl-overlay" use:closing>
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rl-title" use:dialogFocus>
       <form onsubmit={submit}>
         <div class="rl-head">

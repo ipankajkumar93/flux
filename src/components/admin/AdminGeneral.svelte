@@ -3,6 +3,7 @@
   // Hostname, time zone and the router clock (sync from this browser).
   import { session } from '../../lib/stores';
   import { TIMEZONES, type SysCfg, type TzEntry } from '../../lib/system';
+  import { formatRouterClock } from '../../lib/adminView';
   import Facts from '../Facts.svelte';
   import Help from '../Help.svelte';
 
@@ -17,7 +18,7 @@
   }
   let { cfg = $bindable(), timezones, routerTime, dirty, busy, onSyncTime, onApply }: Props = $props();
 
-  const clock = $derived(new Date((routerTime ?? 0) * 1000));
+  const clock = $derived(formatRouterClock(new Date((routerTime ?? 0) * 1000), cfg.zonename));
 
   function onZone(e: Event) {
     const zn = (e.target as HTMLSelectElement).value;
@@ -53,9 +54,9 @@
           <div class="clock">
             <Facts>
               <dt>{tr('common.time', 'Time')}</dt>
-              <dd>{clock.toLocaleTimeString()}</dd>
+              <dd>{clock.time}</dd>
               <dt>{tr('adminGeneral.date', 'Date')}</dt>
-              <dd>{clock.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</dd>
+              <dd>{clock.date}</dd>
             </Facts>
           </div>
           {#if !$session.readOnly}<button class="btn sm" type="button" onclick={onSyncTime} disabled={busy}>

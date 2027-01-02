@@ -149,6 +149,7 @@
     color: var(--crit-text);
     white-space: normal;
     pointer-events: none;
-    animation: page-in .14s ease;
+    --in-move: 0 4px; --in-scale: 1;
+    animation: flux-in var(--move-fast) var(--ease-out);
   }
 </style>

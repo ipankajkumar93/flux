@@ -3,12 +3,13 @@
 import { hasNoRootPassword, NO_ROOT_PASSWORD, noteRootPasswords } from './rootPassword';
 import { tr } from './i18n';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
-import { get, writable } from 'svelte/store';
+import { get } from 'svelte/store';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
+import { fleetAuditState } from './auditStore';
 import { notePairing } from './meshPairing';
 import { inferMeshRadioBand, isIpInNetmask, sha256Hex } from './meshCrypto';
 import { meshSyncState, readGatewayMainWifiProfile, syncAdoptedBeacons, syncSingleAdoptedBeacon } from './meshSync';
-import { readRouterTimeState, configureBeaconTimeAndCountry } from './timeSync';
+import { readRouterTimeState, configureBeaconTimeAndCountry, ensureRouterClockSynced } from './timeSync';
 import { defaultUbusClient, registerLogoutHook, UbusError, type BatchReq, type UbusClient } from './ubus';
 
 import { applyWithVerifiedConfirm } from './confirm';
@@ -107,12 +108,7 @@ export interface AuditStoreState {
   lastError: string;
 }
 
-export const fleetAuditState = writable<AuditStoreState>({
-  loading: false,
-  lastRunAt: 0,
-  report: null,
-  lastError: ''
-});
+export { fleetAuditState };
 
 // The report holds per-router config findings for the signed-in session: drop it on logout so
 // the next user (or the login screen's notifications) never sees the previous session's data.
@@ -354,6 +350,8 @@ export function auditRouterSnapshot(
   // 3. Wi-Fi Passphrase, Encryption & WPS checks on local APs
   for (const [id, s] of Object.entries(w)) {
     if (s?.['.type'] !== 'wifi-iface' || (s.mode || 'ap') !== 'ap' || truthy(s.disabled)) continue;
+    const parentRadio = typeof s.device === 'string' ? w[s.device] : undefined;
+    if (parentRadio?.['.type'] === 'wifi-device' && truthy(parentRadio.disabled)) continue;
     const ssid = String(s.ssid || id);
     const enc = String(s.encryption || 'none');
     const isGuestOpen = enc === 'none' || enc === 'owe';
@@ -466,9 +464,9 @@ export function auditRouterSnapshot(
     }
   }
 
-  // 5. Quiet Bug: Hardware/Software Flow Offloading bypassing SQM / Bandwidth limits
+  // 5. Quiet Bug: Hardware/Software Flow Offloading bypassing SQM / Bandwidth limits (Gateway & Monitored routers)
   const fwDefEntry = Object.entries(fw).find(([, s]) => s?.['.type'] === 'defaults');
-  if (fwDefEntry && truthy(fwDefEntry[1].flow_offloading)) {
+  if (snap.role !== 'adopt' && fwDefEntry && truthy(fwDefEntry[1].flow_offloading)) {
     const sqmActive = Object.values(sqm).some((q) => q?.['.type'] === 'queue' && truthy(q.enabled));
     const bwActive = Object.values(flux).some((x) => x?.['.type'] === 'bw_limit' && x.enabled !== '0');
     if (sqmActive || bwActive) {
@@ -848,17 +846,23 @@ async function fetchRouterRawSnapshot(
   const meshInfo = batchReply(batch[10], MeshInfo, 'flux.mesh.info');
   const rcList = batchReply(batch[11], RcList, 'rc.list');
   // Failed (usteer stopped or not installed) = null: the peer check is skipped, never guessed.
+  // HW-173: ubus returns [0] with no data element when usteer hears zero peers; treat ok + undefined/null as [].
   const peersRaw = batch[13];
-  const usteerPeers = peersRaw?.ok && peersRaw.data && typeof peersRaw.data === 'object' && !Array.isArray(peersRaw.data)
-    ? Object.keys(peersRaw.data as Record<string, unknown>)
-    : null;
+  const usteerPeers = !peersRaw?.ok
+    ? null
+    : peersRaw.data === undefined || peersRaw.data === null
+      ? []
+      : typeof peersRaw.data === 'object' && !Array.isArray(peersRaw.data)
+        ? Object.keys(peersRaw.data as Record<string, unknown>)
+        : null;
   const usteerPresent = Boolean(meshInfo?.usteer);
   const dawnPresent = Boolean(meshInfo?.dawn);
+  // HW-169: prefer live rc.list running state so an enabled-but-stopped usteer is always caught.
   const usteerActive =
-    typeof meshInfo?.usteer_active === 'boolean'
-      ? meshInfo.usteer_active
-      : rcList?.usteer
-        ? Boolean(rcList.usteer.running || rcList.usteer.enabled)
+    rcList?.usteer && typeof rcList.usteer.running === 'boolean'
+      ? rcList.usteer.running
+      : typeof meshInfo?.usteer_active === 'boolean'
+        ? meshInfo.usteer_active
         : usteerPresent;
   const dawnActive =
     typeof meshInfo?.dawn_active === 'boolean'
@@ -1142,8 +1146,14 @@ export async function applyAuditFixes(
         else failed.push({ findingId: f.id, error: sr.error || 'Sync failed' });
       } else if (f.ruleId === 'clock-drift') {
         try {
+          const stepped = await ensureRouterClockSynced({
+            callFn: (obj, method, args, opts2) => client.call(obj, method, args, opts2)
+          });
+          if (stepped.status !== 'ok' && stepped.status !== 'corrected') {
+            throw new Error(stepped.message);
+          }
           await configureBeaconTimeAndCountry(
-            { gatewayIp: opts.gatewayIp, applyTimezone: false, applyCountry: false },
+            { gatewayIp: opts.gatewayIp, applyTimezone: false, applyCountry: false, isGateway: isGw },
             client
           );
           applied++;

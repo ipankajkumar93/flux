@@ -13,6 +13,7 @@ import { LINE, PUBLIC_NET, SECOND_NET, closeLine, ispDhcp, ispStop, openLine, wa
 import { outside, run } from './lib/laptop';
 import { laptopBehindGateway, lanServer, relayFromOutside, stopLanServers, stopRelays } from './lib/outside';
 import { addPackage, dropPackages, packageState, type PackageState } from './lib/packages';
+import { expectLineRoute } from './lib/lineRoute';
 import { proof } from './lib/proof';
 import { expectRefused } from './lib/refused';
 import { AP, GW, configSnapshot, changedConfigs, sh, shIn, trySh, uciChanges, waitFor } from './lib/router';
@@ -63,10 +64,14 @@ test.afterEach(async () => {
   lineIn = false;
   if (trySh(GW, 'ls /tmp/dnsmasq.*.d/hil-vpn.conf'))
     sh(GW, 'rm -f /tmp/dnsmasq.*.d/hil-vpn.conf; /etc/init.d/dnsmasq restart');
-  stopLanServers();
+  try {
+    stopLanServers();
+  } catch (e) {
+    console.log('afterEach stopLanServers skipped:', e instanceof Error ? e.message : String(e));
+  }
   stopProviders();
   putBoth(before);
-  expect(await waitFor(() => trySh(GW, 'ping -c 1 -W 3 1.1.1.1 >/dev/null && echo y') === 'y', 60_000)).toBe(true);
+  await expectLineRoute(GW);
 });
 test.afterAll(() => packages.forEach((p) => dropPackages(p, ['pbr', OVPN, WG_PKG], ['/etc/openvpn', '/tmp/hilovpn'])));
 
@@ -384,6 +389,14 @@ test('@mutate @vpncli VPN-09 Two connections for everything, and one together wi
       .first()
   ).toBeVisible();
   proof('VPN-09', 'two clients for everything: only one carries the traffic and the page says which');
+
+  const joined = sh(GW, "ubus call network.interface.wwan status | jsonfilter -e '@.uptime'");
+  for (const n of [idle, carrier]) await switchClient(page, n, false);
+  expect(await waitFor(() => deviceWay(device.ip) === 'direct', 30_000), 'straight to the internet again').toBe(true);
+  expect(laptopWay()).toBe('direct');
+  const now = sh(GW, "ubus call network.interface.wwan status | jsonfilter -e '@.uptime'");
+  expect(Number(now), 'the internet line was not restarted').toBeGreaterThan(Number(joined));
+  proof('VPN-09', 'all connections off: every device is online over the line at once, without a restart of it');
 });
 
 // ---- VPN-10 ----

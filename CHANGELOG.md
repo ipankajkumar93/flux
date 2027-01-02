@@ -4,7 +4,85 @@ Every new feature and every bug fix in Flux, by day, newest first. On a release,
 
 ## [Unreleased]
 
+### 2027-01-02
+
+#### Fixed
+- **Switching off or removing a VPN connection no longer takes the whole home offline.** OpenWrt dropped the internet line's own route together with the one of the VPN and did not put it back until the line reconnected. Flux now puts it back at once, also when the VPN is switched off in LuCI.
+- **PPPoE: changing another internet setting no longer loses the saved password.** The password never leaves the router any more, so the field now says "Saved. Leave empty to keep it".
+- **Saving works when a list becomes empty**, for example the VPN kill switch without an exception, or a person without devices. The router refused the whole save before.
+- **Dual WAN really keeps https sign-ins on one line while balancing.** The rule for it had a name that was too long, and the router ignored it.
+- **Changes waiting to be applied are shown on routers without LuCI too**, and access points with an older Flux can be read again.
+- **VPN names the connection that really carries the internet traffic**, and Tailscale's own address is no longer taken for a conflict with the provider.
+- **Extend Wi-Fi no longer reports a failure when the connection simply stayed up** during the save.
+- **Routes & ARP and the shared-address warning read addresses correctly on more router models**, and the routes show their priority.
+- **Confirming a risky change with the router password no longer ends another open session.**
+- **The access point alert says when it comes:** after two missed checks, so within about ten minutes.
+- **The "things to fix" button in the network wizard scrolls to the list again.**
+- **A help text stays open while the mouse is on its `?`**, also when the page moves a little because something finishes loading.
+- **Cross-tab mesh sync is blocked while the Gateway waits to confirm or revert a change.** Syncing an access point during an active rollback countdown could copy an unconfirmed Wi-Fi edit before the Gateway rolled back.
+- **Adding a WireGuard server device no longer skips the one-time QR code dialog** if the interface is still restarting after a previous device was added; Flux waits for the server public key and fetches it before displaying the dialog.
+- **WireGuard client config imports now validate all keys, addresses, AllowedIPs, and Endpoint ports before saving**, naming the exact invalid field instead of writing broken settings.
+- **OpenVPN client add, toggle, and delete now restart the OpenVPN service** so changes take effect immediately.
+- **Config Health clock-drift fixes now step the router clock immediately** and no longer point the Gateway's NTP server list at its own address.
+- **Dynamic DNS now shows real update status, last IP, update time, and provider error categories** (such as refused authentication or unreachable provider) instead of always displaying "Active", using a narrow admin-only reader that never exposes tokens or URLs.
+- **Static `/32` WAN connections now configure an on-link default route** and clean it up when switching away from `/32`, preventing unreachable-gateway errors.
+- **Dual WAN failover timing wording now matches the real worst-case detection window** (~25–30 s with 5 s ping intervals, 2 s timeout, and 3 missed replies).
+- **Parental Controls now asks for confirmation before blocking a device**, warning that you may be blocking the device you are using.
+- **Port Forwarding now warns when an active rule targets a device without a fixed address** and offers a one-click "Set fixed address" button.
+- **Protection & Adblock now notes that devices using another or private DNS server bypass router ad blocking.**
+
+#### Changed
+- **WireGuard client list labels which tunnel carries internet traffic vs standby** when two or more enabled full-tunnel (`0.0.0.0/0`) clients are present.
+- **Local Network › Active Leases aligns the table edges with the card header**, places Search and the **Static devices** button on the right directly above the Action column, and styles **Static devices** (blue primary) and **Make static** (green) with standard Flux buttons.
+- **Flux opens a little faster:** the large health check is loaded when it runs, not with the first page.
+- **Everything that opens now comes in smoothly: pages, tabs, sub tabs, dialogs, side menus, popups and help texts.** Content that is still loading shows its outline first and then fades in, nothing moves twice, and what closes fades out without blocking the next click. With "reduce motion" set on your device nothing moves.
+
+### 2027-01-01
+
+#### Fixed
+- **Batched router reads no longer bypass secret redaction for `network` or `ddns`.** WireGuard private keys and DDNS passwords stay redacted across single and batched requests alike.
+- **Technical Details preview now labels newly added sections as created across all configs** (including `dhcp`, `firewall`, and `wireless`), not only `network` and `ddns`.
+- **Network Segment Custom DNS rejects invalid non-IPv4 entries immediately** with an inline error instead of adding them as flagged chips.
+- **Protection & Adblock warns when both Adblock and AdGuard Home are active**, both on the page and when enabling Adblock while AdGuard Home is already running.
+- **WireGuard no longer exposes private keys through live status checks.** Flux now reads only public keys, handshake timestamps, and transfer counters instead of calling `wg show all dump`.
+- **Creating Guest or IoT Wi-Fi networks and previewing Network Segment changes now work properly with secret-redacted settings.** On OpenWrt 25.12, staged edits to `network` and `ddns` were hidden from the secret-redacting helper during an uncommitted transaction, causing Guest/IoT creation to fail silently and hiding staged `network` additions in the Segment review diff. Flux now reads staged edits through the router's own session while still redacting secrets and displaying added sections cleanly.
+- **Administration displays the router clock in the router's configured time zone** rather than the browser's time zone.
+- **Beacons software removal now shows why a needed package cannot be removed** (for example `dropbear`) instead of failing silently.
+- **Leaving the mesh on a Gateway refreshes access-point links first** so an AP that recently fell back to wireless-only is named in the warning.
+- **Speed & Uptime identifies the active WAN line accurately** when another unmanaged interface shares the same physical device.
+- **Port Forwarding automatically opens Advanced options when editing a rule** that restricts source IP or disables NAT loopback, so active limits are visible immediately.
+- **Network Segment wizard shows name errors on Step 1 and keeps Network settings open** after fixing an error, instead of silently disabling Next or collapsing the panel.
+- **Refreshing adblock lists sets the WAN reload trigger when missing**, so lists installed enabled without a trigger reload automatically after reconnects.
+- **Fixed sudden "Session expired" errors while saving settings.** On OpenWrt 25.12, checking the router password while a rollback-protected change was waiting to confirm could close the active sign-in session. Flux now keeps the active session intact until the change is confirmed or reverted.
+- **SQM now shows the real error message when applying settings fails**, instead of hiding it behind a generic notice.
+- **Extend Wi-Fi waits longer before warning on reconnect.** Re-joining a Wi-Fi network now allows up to 45 seconds for an IP address before suggesting the password may be wrong.
+- **Speed & Uptime improvements.** Speed tests now report plain-language errors instead of raw tool messages when the internet is offline or blocked, record which internet line was tested, preserve event order when the router clock jumps backward, and show notices when SQM is active or when the router's CPU was busy during the test.
+- **Secret VPN keys and Dynamic DNS tokens are no longer returned over the router API.** `network` and `ddns` reads now go through a narrow helper that strips private keys, preshared keys, and passwords before replying, while leaving editing and staged changes intact (and preserved across firmware upgrades).
+- **Alert test messages now report refused HTTP requests accurately.** When ntfy or Telegram rejects a request with HTTP 401/403 or another error code, Flux reports the HTTP status instead of claiming the server was unreachable.
+- **Dual WAN validates empty health-check lists, shows active/offline lines, keeps HTTPS sessions sticky, and explains failover timing.** An empty tracking-address list is refused instead of falling back to defaults, Advanced details states the 5 s / ~15 s timing, online/in-use status is read from `mwan3`, load balancing keeps HTTPS (port 443) sticky per connection, and the warning triggers when fewer than two lines are actually online.
+- **USB sharing checks folders, allows guest writes when opted in, and warns when a drive is unplugged.** Enabling SMB or DLNA verifies the target folder exists on the drive, writable guest SMB shares map cleanly on OpenWrt 25.12 so files can be created when opted in, and an unplugged drive shows a warning notice on both cards.
+- **Port Forwarding, DMZ, and Network Doctor catch more misconfigurations.** Port Forwarding re-reads live firewall rules before saving and warns before exposing risky ports (SSH, HTTP/S, SMB, RDP, VNC) without a source IP limit; DMZ warns on offline or dynamic-lease hosts with a one-click fixed-address action; Network Doctor detects double-NAT even when the public IP lookup fails.
+- **Config Health, Parental Controls, Local Network, Tailscale, and System Log fixes.** Config Health skips disabled radios and does not warn about offloading vs SQM on access points; moving a device between people removes it from the previous person; Local Network refuses a DHCP pool that contains only the router's own address; Tailscale scans every active uplink for CGNAT (`100.64.0.0/10`) clashes; System Log reads kernel routes via `/proc/self/net/route`.
+- **Extend Wi-Fi, Network Segments, Protection, Administration, Usage History, WireGuard, Mesh, Channel Scanner, and LEDs fixes.** Extend Wi-Fi shows the current uplink and ignores stale uptime when checking a new join; Network Segments rejects names without letters/numbers and discards previewed staged changes on close/apply; enabling adblock sets `adb_trigger` to the active WAN interface if unset; Administration refuses duplicate access-point hostnames and always shows the Turn LEDs on/off buttons; Usage History hides entries from pre-2020 wrong clocks; WireGuard server checks UDP port-forward clashes before staging `wg0`; leaving the mesh on a Gateway warns which access points are connected over Wi-Fi only and would be cut off; Channel Scanner continues to show an access point's radio verdicts even when its automatic-channel mode differs from the Gateway's.
+- **Creating a snapshot on nearly full storage no longer hangs.** The lock file now lives in temporary memory and free space is checked before locking, so the router replies immediately when there is not enough room.
+- **Clicking a help `?` button with a mouse keeps the explanation open.** Before, moving the mouse over `?` opened the tooltip and clicking it immediately closed it again. Clicking now pins it open until you click again, click outside, or press Escape.
+- **Overview topology no longer counts access-point devices under the Gateway.** Devices connected to an Adopted or Monitored AP appeared under the Gateway's Wi-Fi or Wired hubs as well as under the access point in Beacons. Each router now shows only its own devices; the Connected Devices table below still lists the whole fleet.
+- **ARP Neighbor Table and access-point duplicate-IP check now work on OpenWrt 25.12.** Reading `/proc/net/arp` directly was blocked by OpenWrt's symlink permission check, leaving the ARP table empty and disabling the duplicate-address warning when switching to Wired AP mode. Flux now reads live neighbors from its Netlink helper (`reachable`, `stale`, `permanent`) and only falls back to `/proc/net/arp` if the helper is absent.
+- **Access point Admin hostname check now matches the router's rules.** Single hyphens like `-` are rejected immediately with the standard hostname guidance instead of making a failed round-trip, and a failed system-settings read now shows a retry panel instead of leaving Apply enabled with nothing happening.
+- **SQM no longer shows Active when configured on the wrong interface.** If SQM points at a device that is not the current internet connection, the page now reads "Not shaping WAN" and names both devices. Rates above 1000 Mbps also show a note that most home router CPUs cannot keep up with software shaping.
+- **Logging out now also closes sessions on signed-in access points, and idle tabs no longer send repeated login checks to access points without a password.** Password checks now close their temporary session immediately instead of leaving it open for 10 seconds, and the periodic check while the notifications bell is closed only checks the router you are signed in to.
+
+#### Added
+- **IPv6 page shows the provider's delegated prefix and warns when none is given.** When the internet connection receives an IPv6 address but no prefix for devices, a notice explains why and suggests Relay mode.
+
+#### Changed
+- **Packet Steering card layout.** Moved the CPU cores badge next to the Packet Steering heading and `?` help icon with breathing room, and vertically centered the mode dropdown against the whole card.
+- **Main Wi-Fi band settings help icon.** Moved the `?` help icon beside `SSID status & visibility` and prefixed its tooltip with `Hide SSID:` so it is clear which toggle it explains.
+
 ### 2026-12-31
+
+#### Added
+- **Port Forwarding and Dynamic DNS warn when there is no public address.** When the router is behind a shared provider address (carrier-grade NAT) or another router, both pages now show the same notice explaining why incoming connections cannot reach it and what helps.
 
 #### Changed
 - **Band Steering no longer turns devices away while they connect.** A simple device that knows only one access point could be kept out for minutes because another router heard it better. Every device is now let in first and moved to the better access point or band afterwards. Only a device with a signal below the limit of the Roaming assistant is still refused. Routers in use change over with the update.
@@ -26,6 +104,16 @@ Every new feature and every bug fix in Flux, by day, newest first. On a release,
 - **The Overview shows the signal of an access point that is connected over Wi-Fi.** It only said "Wireless", because the signal was never passed on.
 - **"Broadcast on access points" stays up to date while the page is open.** An access point that lost its way to the Gateway still read "On the air" until the page was opened again.
 - **The Wi-Fi schedule of a renamed guest or IoT network reaches the access points** also when both bands are renamed quickly one after the other.
+- **A stopped roaming service is now reported even when it is set to start at boot.** Before, Roaming health and Config Health stayed "All good" as long as the roaming service was enabled at boot.
+- **Uninstalled roaming service with leftover settings:** the Mesh Wi-Fi page now shows the hint to install it and disables steering controls instead of assuming it is still installed, including on an Adopted AP.
+- **Roaming health reports when an access point is no longer heard.** When the roaming service on the Gateway heard no other routers at all, Roaming health and Config Health skipped the check and stayed "All good". They now flag each missing Adopted AP.
+- **Guest Wi-Fi explains shared local names.** Because one DNS server answers both networks, the Guest Wi-Fi page now notes that guests can look up local names of the main network while the firewall still blocks access to those devices.
+- **Snapshots refuse when storage is nearly full.** Taking a snapshot now leaves safety headroom on the router's storage and shows how much space is free instead of filling the storage.
+- **Software updates on phones:** each router's selection box now carries a screen-reader label matching the desktop table.
+- **Internet (WAN) explains refused PPPoE sign-ins.** When a PPPoE connection is down because the provider refused the username or password, the status card now says so instead of showing only "Disconnected".
+- **Internet (WAN) catches invalid cloned MAC addresses, low MTU and bridged Wi-Fi ports, keeps IPv6 on the ISP VLAN, and updates live status.** Group, all-zeros and broadcast MAC addresses are refused; an MTU below 1280 bytes warns that IPv6 will stop; Wi-Fi interfaces bridged into the LAN are no longer offered as a WAN device; IPv6 follows when an ISP VLAN is added or removed; and the status card refreshes automatically while open.
+- **Main Wi-Fi refuses to overwrite concurrent changes made outside Flux.** If a Wi-Fi setting you edited was also changed in LuCI or over SSH while the page was open, Apply now stops and tells you what changed on the router instead of silently overwriting it (passwords are never shown in the warning). Saving one network also leaves untouched options on the other networks alone.
+- **Consistent 3-column access-point tables and wider Network Doctor rows.** Guest Wi-Fi, IoT Wi-Fi, Wi-Fi Schedule, and Channel Scanner now display routers and access points in the same 3-column `Router | Mode | Status` layout used on the Beacons page (stacking cleanly on small phones). Network Doctor now lets check messages fill the full row width before wrapping, with the status badge aligned on the right.
 - **Putting back a backup on an access point** now always removes the filter of a guest or IoT network that the backup does not contain.
 
 ### 2026-12-30

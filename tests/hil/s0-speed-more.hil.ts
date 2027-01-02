@@ -77,7 +77,9 @@ async function openSpeed(page: Page, engine?: string, server = '') {
 const start = (page: Page) => main(page).getByRole('button', { name: 'Run speed test' }).click();
 /** Runs a test on the page and returns what the router logged; the page must show the same number. */
 async function measure(page: Page): Promise<Run> {
-  const n = runs().length;
+  const before = runs();
+  const n = before.length;
+  const prevTs = before.at(-1)?.ts ?? 0;
   await expect(page.locator('.toast')).toHaveCount(0, { timeout: 40_000 });
   await start(page);
   const said = page
@@ -85,8 +87,11 @@ async function measure(page: Page): Promise<Run> {
     .filter({ hasText: /Speed test: ↓ [\d.]+ Mbps/ })
     .first();
   await expect(said).toBeVisible({ timeout: 120_000 });
-  expect(runs(), 'one new result').toHaveLength(n + 1);
-  const run = runs().at(-1)!;
+  const after = runs();
+  // RAM_SPEED is capped at 50 entries: when starting full, the new run replaces the oldest.
+  expect(after, 'one new result').toHaveLength(Math.min(50, n + 1));
+  const run = after.at(-1)!;
+  expect(run.ts, 'newer result appended').toBeGreaterThanOrEqual(prevTs);
   expect(await said.innerText()).toContain(`↓ ${run.downMbps.toFixed(1)} Mbps`);
   return run;
 }

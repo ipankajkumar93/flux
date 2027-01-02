@@ -4,7 +4,7 @@
 // installed" when mwan3 is absent.
 import { tr } from './i18n';
 import { DEFAULT_TRACK_IPS } from './defaults';
-import { uciSet, uciAdd, uciDelete, UbusError } from './ubus';
+import { call, uciSet, uciAdd, uciDelete, UbusError } from './ubus';
 import { getUciConfig, noUci, type UciSection } from './schemas';
 import { execOk } from './exec';
 import { isIpv4, isIpv6 } from './validate';
@@ -16,7 +16,7 @@ export const MWAN3_BIN = '/usr/sbin/mwan3';
 
 export type DualMode = 'off' | 'failover' | 'balance';
 
-export interface WanIf { name: string; proto: string; }
+export interface WanIf { name: string; proto: string; up?: boolean; status?: string; }
 
 export interface DualWanState {
   installed: boolean;
@@ -26,6 +26,10 @@ export interface DualWanState {
   candidates: WanIf[];
   /** Addresses pinged to decide an uplink is up (space separated). */
   trackIps: string;
+  /** Interface currently carrying traffic (failover mode, from mwan3 status). */
+  activeLine?: string;
+  /** Per-interface tracking status from `ubus call mwan3 status` ('online' | 'offline' | ...). */
+  lineStatus?: Record<string, string>;
 }
 
 const UBUS_NOT_FOUND = 4;
@@ -42,7 +46,14 @@ export function trackIpsProblem(list: string[]): string {
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 
 async function wanCandidates(): Promise<WanIf[]> {
-  const v = await getUciConfig('network').catch(noUci);
+  const [v, dump] = await Promise.all([
+    getUciConfig('network').catch(noUci),
+    call<{ interface?: Array<{ interface?: string; up?: boolean }> }>('network.interface', 'dump', {}, { retries: 0 }).catch(() => null)
+  ]);
+  const upMap = new Map<string, boolean>();
+  for (const it of dump?.interface ?? []) {
+    if (it.interface) upMap.set(it.interface, it.up === true);
+  }
   const out: WanIf[] = [];
   for (const [id, s] of Object.entries(v)) {
     if (s?.['.type'] !== 'interface') continue;
@@ -52,7 +63,7 @@ async function wanCandidates(): Promise<WanIf[]> {
     // The generated mwan3 interface sections are IPv4 (family ipv4): an IPv6 uplink cannot be tracked by them (C-18).
     if (proto === 'dhcpv6') continue;
     if (!['dhcp', 'pppoe', 'static', 'dhcpv6', 'wwan', 'qmi', 'ncm'].includes(proto) && !/^wan/i.test(name)) continue;
-    out.push({ name, proto: proto || '?' });
+    out.push({ name, proto: proto || '?', up: upMap.get(name) ?? false });
   }
   return out;
 }
@@ -91,13 +102,33 @@ export async function loadDualWan(): Promise<DualWanState> {
   const metrics = members.map((m) => parseInt(text(m.metric) || '1', 10));
   const mode: DualMode = new Set(metrics).size === 1 ? 'balance' : 'failover';
   const sorted = members.slice().sort((a, b) => (parseInt(text(a.metric) || '1') - parseInt(text(b.metric) || '1')));
+  const primary = text(sorted[0]?.interface) || guessPrimary;
+  const backup = text(sorted[1]?.interface) || guessBackup;
+  const mwan = await call<{ interfaces?: Record<string, { status?: string; up?: boolean }> }>('mwan3', 'status', {}, { retries: 0 }).catch(() => null);
+  const lineStatus: Record<string, string> = {};
+  for (const [k, st] of Object.entries(mwan?.interfaces ?? {})) {
+    if (typeof st?.status === 'string') lineStatus[k] = st.status;
+  }
+  const activeLine =
+    mode === 'failover'
+      ? lineStatus[primary] === 'online'
+        ? primary
+        : lineStatus[backup] === 'online'
+          ? backup
+          : ''
+      : '';
   return {
     installed: true,
     mode,
-    primary: text(sorted[0]?.interface) || guessPrimary,
-    backup: text(sorted[1]?.interface) || guessBackup,
-    candidates,
-    trackIps: trackText
+    primary,
+    backup,
+    candidates: candidates.map((c) => {
+      const st = lineStatus[c.name];
+      return st ? { ...c, status: st } : c;
+    }),
+    trackIps: trackText,
+    lineStatus,
+    activeLine
   };
 }
 
@@ -119,10 +150,12 @@ export class DualWanReplaceNeeded extends Error {
   }
 }
 
-/** Sections Flux writes: members `<iface>_m`, `flux_policy`, `flux_default`. */
+/** mwan3 skips a rule whose name is longer than 15 characters (VERIFIED mwan3 2.12.0). */
+const HTTPS_RULE = 'flux_https';
+/** Sections Flux writes: members `<iface>_m`, `flux_policy`, its two rules, and the too long name of an older version. */
 function isFluxMwan3Section(id: string, s: Record<string, unknown>): boolean {
   if (s['.type'] === 'member') return id === `${text(s.interface)}_m`;
-  return id === 'flux_policy' || id === 'flux_default';
+  return ['flux_policy', HTTPS_RULE, 'flux_default', 'flux_https_sticky'].includes(id);
 }
 
 /** Members, policies and rules in mwan3 that Flux did not create (shown before replacing them). */
@@ -140,7 +173,7 @@ export async function saveDualWan(
 ): Promise<string[]> {
   // Checked here, not only in the screen (C-15).
   if (!['off', 'failover', 'balance'].includes(mode)) throw new Error(tr('dualwan.unknownDualWanMode', 'Unknown Dual WAN mode'));
-  const trackIps = opts.trackIps?.length ? opts.trackIps.map((a) => a.trim()) : DEFAULT_TRACK_IPS;
+  const trackIps = opts.trackIps !== undefined ? opts.trackIps.map((a) => a.trim()) : DEFAULT_TRACK_IPS;
   if (mode !== 'off') {
     if (!primary || !backup) throw new Error(tr('dualwan.pickBothAPrimaryAnd', 'Pick both a primary and a backup connection'));
     if (primary === backup) throw new Error(tr('dualwan.primaryAndBackupMustBe', 'Primary and backup must be different'));
@@ -186,6 +219,17 @@ export async function saveDualWan(
       weight: '2'
     });
     await uciAdd('mwan3', 'policy', 'flux_policy', { use_member: [pm, bm] });
+    // Keep HTTPS/TLS sessions sticky to one WAN line in load-balance mode so sign-ins do not break.
+    if (mode === 'balance') {
+      await uciAdd('mwan3', 'rule', HTTPS_RULE, {
+        family: 'ipv4',
+        proto: 'tcp',
+        dest_port: '443',
+        sticky: '1',
+        timeout: '600',
+        use_policy: 'flux_policy'
+      });
+    }
     await uciAdd('mwan3', 'rule', 'flux_default', {
       dest_ip: '0.0.0.0/0', use_policy: 'flux_policy'
     });

@@ -15,6 +15,10 @@ Bugs here lock owners out of routers. Correctness and recoverability beat speed.
    **`AUDIT/TEST-SHEET.xlsx` is the user's view and must always match these files:** `npm run sheet` in the same unit as every change to rows, cases or
    tests (new feature, fix, renamed control), before you report. Never edit it by hand; Claude and Gemini alike.
    Status, order and next step for Claude and Gemini: `AUDIT/GEMINI-HANDOVER.md`. Its status updates itself; keep its other parts true at the end of every unit.
+   **Hardware testing goes in rounds (user, 2027-01-02; Claude and Gemini alike). Never fix, build and deploy one thing at a time:**
+   (1) Find: run everything that is due, in one go, and only write the bugs down. (2) Fix all of them locally; per fix only its own tests. (3) One full gate
+   (`npm test`, `check`, `build:gz`, e2e), then one deploy. (4) Test every failed case and what is related to it or could conflict with the fixes.
+   (5) Collect what is still broken or new. Repeat 2 to 5 until nothing fails. Details: "Rounds" in `AUDIT/GEMINI-HANDOVER.md`.
    Tests for every fix/feature. Full `npm test` + `npm run check` (0 warnings) pass before done. No regressions.
 9. Never run destructive router commands (reboot, firstboot, sysupgrade, shared `uci revert`) or edit LuCI files unless the user asks.
 10. Work in units with backups + `AUDIT/STATE.md` + `AUDIT/CHANGELOG_AUDIT.md` (suggested commit msg). Short reports, no narration.

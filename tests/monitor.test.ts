@@ -414,3 +414,47 @@ test('summarizeDowntime ignores duplicate closing up events, getWan handles brid
   assert.match(uciDefaults, /set flux\.monitor\.probe_target='1\.1\.1\.1'/);
   assert.doesNotMatch(uciDefaults, /# flux-wan-probe/, 'a fresh install must not schedule the probe');
 });
+
+test('monitor preserves router event order across clock jumps and carries iface, cpuPct, and sqmActive (SPD-01..04)', async () => {
+  const router = createMockRouter({
+    handlers: {
+      'network.interface.dump': () => ({ interface: [{ interface: 'wan', up: true, uptime: 120 }] }),
+      'flux.monitor.capabilities': () => ({
+        available: true,
+        sqmActive: true,
+        tools: { netperf: false, iperf3: false, cli: false, http: true, curl: true, ping: true },
+        preferredBackend: 'http',
+        config: { persistFlash: false, probeEnabled: false, probeIntervalMin: 5, probeTarget: '1.1.1.1', speedBackend: 'auto', iperfServer: '', speedCron: 'off', speedCronTime: '04:15' }
+      }),
+      'flux.monitor.status': () => ({
+        available: true,
+        eventsOrdered: true,
+        events: [
+          { ts: 1000, iface: 'probe', action: 'up', ip: 'speed.cloudflare.com', durationSec: 0, source: 'probe' },
+          { ts: 4600, iface: 'hilif', action: 'down', ip: '', durationSec: 0, source: 'hotplug' }
+        ],
+        results: [
+          { ts: 1000, backend: 'http', server: 'speed.cloudflare.com', downMbps: 24.1, upMbps: 12.2, pingMs: 6.1, loadedPingMs: 0, cpuPct: 94, iface: 'wan' }
+        ],
+        job: { running: false }
+      })
+    }
+  });
+  try {
+    const snap = await loadMonitorSnapshot();
+    assert.equal(snap.sqmActive, true);
+    assert.equal(snap.events[0]?.action, 'up');
+    assert.equal(snap.events[1]?.action, 'down');
+    assert.equal(snap.results[0]?.cpuPct, 94);
+    assert.equal(snap.results[0]?.iface, 'wan');
+  } finally {
+    router.restore();
+  }
+
+  const rpcd = readFileSync(join(process.cwd(), 'openwrt/files/usr/libexec/rpcd/flux.monitor'), 'utf8');
+  assert.match(rpcd, /format_http_err\(\)/);
+  assert.match(rpcd, /active_wan_iface\(\)/);
+  assert.match(rpcd, /read_cpu_sample\(\)/);
+  assert.match(rpcd, /json_add_boolean sqmActive/);
+  assert.match(rpcd, /"eventsOrdered":true/);
+});

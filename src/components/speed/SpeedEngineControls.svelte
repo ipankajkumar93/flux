@@ -18,22 +18,23 @@
 </script>
 
 <div class="sp-controls">
-  <label class="sp-ctl">
-    <span class="hint">{tr('speedEngineControls.engine', 'Engine')}</span>
-    <select bind:value={cfg.speedBackend} disabled={busy}>
+  <div class="sp-ctl">
+    <label class="hint" for="sp-engine">{tr('speedEngineControls.engine', 'Engine')}</label>
+    <select id="sp-engine" bind:value={cfg.speedBackend} disabled={busy}>
       <option value="auto">{tr('speedEngineControls.auto', 'Auto ({v})', { v: autoEngineLabel(snap.tools) })}</option>
       {#if snap.tools.http}<option value="http">{tr('speedEngineControls.builtInHttpsCloudflare', 'Built-in HTTPS (Cloudflare)')}</option>{/if}
       {#if snap.tools.netperf}<option value="netperf">{tr('speedEngineControls.speedtestNetperf', 'speedtest-netperf')}</option>{/if}
       {#if snap.tools.iperf3}<option value="iperf3">{tr('speedEngineControls.iperf3', 'iperf3')}</option>{/if}
       {#if snap.tools.cli}<option value="cli">{tr('speedEngineControls.speedtestCli', 'speedtest CLI')}</option>{/if}
     </select>
-  </label>
+  </div>
   {#if usesServer(engine)}
-    <label class="sp-ctl u-flex-1-1-240">
-      <span class="hint">
+    <div class="sp-ctl u-flex-1-1-240">
+      <label class="hint" for="sp-server">
         {tr('speedEngineControls.testServer2', 'Test server ({v})', { v: engine === 'netperf' ? 'blank = auto bufferbloat.net mirrors' : 'iperf3 host' })}
-      </span>
+      </label>
       <input
+        id="sp-server"
         type="text"
         class="mono"
         class:field-err={dnsWarn}
@@ -43,7 +44,7 @@
           : tr('speedEngineControls.eG1921681', 'e.g. 192.168.1.10 or ping.online.net:5201')}
         disabled={busy}
       />
-    </label>
+    </div>
   {:else}
     <div class="sp-ctl u-flex-1-1-240">
       <span class="hint">{tr('speedEngineControls.testServer', 'Test server')}</span>

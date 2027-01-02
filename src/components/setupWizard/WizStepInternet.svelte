@@ -4,6 +4,7 @@
   const uid = $props.id();
   import { isOtherWanProto } from '../../lib/setupWizardView';
   import type { WanCfg } from '../../lib/wan';
+  import { pppoePasswordHint } from '../../lib/wanView';
   import PasswordInput from '../PasswordInput.svelte';
 
   interface Props {
@@ -49,7 +50,7 @@
         id="{uid}-ppp-pass"
         bind:value={wan.password}
         policy={false}
-        placeholder={tr('common.pppoePasswordPlaceholder', 'Password from your ISP')}
+        placeholder={pppoePasswordHint(wan)}
         autocomplete="new-password"
       />
     </div>

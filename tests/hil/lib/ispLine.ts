@@ -254,7 +254,21 @@ export async function wanOnline(net: IspNet, ms = 60_000): Promise<WanState> {
   expect(sh(GW, 'ip route get 1.1.1.1'), 'the way to the internet is the line, not the Wi-Fi uplink').toContain(
     `dev ${s.device}`
   );
-  expect(await waitFor(() => online(), 30_000), 'online through the line').toBe(true);
+  const isUp = await waitFor(() => online(), 30_000);
+  if (!isUp) {
+    const diag = trySh(
+      GW,
+      `echo "route:"; ip route get 1.1.1.1; echo "dev:"; ip addr show dev ${s.device}; echo "neigh:"; ip neigh show dev ${s.device}; echo "isp_ping:"; ping -c 1 -W 2 ${net.ip} 2>&1 || true; echo "ap_rule:"; ip rule show | grep ${RULE} || true; echo "ap_route:"; ip route show table ${RULE} || true; echo "fw4_wan_in:"; nft list chain inet fw4 input_wan 2>&1 | head -n 20; true`,
+      15_000
+    );
+    const apDiag = trySh(
+      AP,
+      `echo "ap_isp:"; ip addr show dev ${ISP}; echo "ap_fw4_in:"; nft list chain inet fw4 input 2>&1 | head -n 15; echo "ap_hil_nat:"; nft list table inet ${NFT} 2>&1 | head -n 20; echo "ap_neigh:"; ip neigh show dev ${ISP}; true`,
+      15_000
+    );
+    console.log(`wanOnline(${net.ip}) offline diag:\n${diag}\nR2 online=${online(AP)}\n${apDiag}`);
+  }
+  expect(isUp, 'online through the line').toBe(true);
   return s;
 }
 

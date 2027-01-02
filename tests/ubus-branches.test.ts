@@ -214,13 +214,15 @@ test('rollbackPendingError without time left omits the countdown', () => {
 });
 
 test('uciChanges for one config asks for that config; external changes outside the targets are ignored', async () => {
+  const ch = (p: Record<string, unknown>) => ({
+    changes: p.config
+      ? { [String(p.config)]: [['set', 'lan', 'ipaddr', '10.0.0.1']] }
+      : { network: [['set', 'lan', 'ipaddr', '10.0.0.1']] }
+  });
   const router = createMockRouter({
     handlers: {
-      'uci.changes': (p) => ({
-        changes: p.config
-          ? { [String(p.config)]: [['set', 'lan', 'ipaddr', '10.0.0.1']] }
-          : { network: [['set', 'lan', 'ipaddr', '10.0.0.1']] }
-      })
+      'uci.changes': ch,
+      'flux.config.changes': ch
     }
   });
   try {

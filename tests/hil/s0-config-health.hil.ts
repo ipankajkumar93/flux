@@ -49,9 +49,9 @@ test('@mutate @a9 A9 Config Health: Sign in (empty password), Rescan, Fix All â†
     `uci set firewall.${pingSec()}.enabled='0'; uci set dhcp.${dnsSec()}.rebind_protection='0'; uci commit firewall; uci commit dhcp; /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq restart`
   );
   sh(AP, "uci set uhttpd.main.redirect_https='0'; uci commit uhttpd");
-  expect(await waitFor(() => !nftPing() && !rebind(), 30_000), 'misconfigured: no Allow-Ping, no stop-dns-rebind').toBe(
-    true
-  );
+  const misOk = await waitFor(() => !nftPing() && !rebind(), 30_000);
+  if (!misOk) console.log(`A9 misconfigured diag: nftPing=${nftPing()} rebind=${rebind()} pingSec=${pingSec()} dnsSec=${dnsSec()}`);
+  expect(misOk, 'misconfigured: no Allow-Ping, no stop-dns-rebind').toBe(true);
 
   await signIn(page, GW);
   await openRoute(page, 'config-health');

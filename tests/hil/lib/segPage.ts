@@ -32,8 +32,16 @@ export const next = (d: Locator) => d.getByRole('button', { name: /^Next/ });
 export const wifiBox = (d: Locator, n = 0) => d.locator('.sw-section').first().getByPlaceholder('MyNetwork-IoT').nth(n);
 export const keyBox = (d: Locator, n = 0) =>
   d.locator('.sw-section').first().locator('.sw-field').filter({ hasText: 'Password' }).nth(n).locator('input');
-export const unfold = (d: Locator) =>
-  d.locator('details').evaluateAll((l) => l.forEach((x) => ((x as HTMLDetailsElement).open = true)));
+export async function unfold(d: Locator): Promise<void> {
+  const dets = d.locator('details');
+  const count = await dets.count();
+  for (let i = 0; i < count; i++) {
+    const det = dets.nth(i);
+    if (!(await det.evaluate((x) => (x as HTMLDetailsElement).open))) {
+      await det.locator('summary').first().click();
+    }
+  }
+}
 export const setting = (d: Locator, label: string) =>
   d
     .locator('details')
@@ -80,6 +88,9 @@ export async function toReview(page: Page, f: SegForm): Promise<Locator> {
     while (await d.locator('.sw-section').first().getByRole('button', { name: 'Remove' }).count())
       await d.locator('.sw-section').first().getByRole('button', { name: 'Remove' }).first().click();
   } else {
+    if ((await wifiBox(d).count()) === 0) {
+      await d.getByRole('button', { name: '+ Add Wi-Fi Name' }).click();
+    }
     await wifiBox(d).fill(f.ssid);
     await d
       .locator('.sw-section')

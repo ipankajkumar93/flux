@@ -6,7 +6,7 @@ import { DUT, ON_AP, PEER, expectColumn, rowId } from './lib/dut';
 import { onLan, run } from './lib/laptop';
 import { proof } from './lib/proof';
 import { expectRefused } from './lib/refused';
-import { changedConfigs, configSnapshot, sh, uciChanges, uciGet, waitFor } from './lib/router';
+import { changedConfigs, configSnapshot, sh, shIn, uciChanges, uciGet, waitFor } from './lib/router';
 import { openRoute, signIn } from './lib/ui';
 
 const main = (page: Page) => page.locator('.main');
@@ -51,11 +51,10 @@ test('@mutate @admmore ADM-06 Time zones: every rule, a half-hour zone, a southe
   // The rule itself: the router's clock with it against the time-zone data of this computer, in winter and summer.
   const year = new Date().getUTCFullYear();
   const at = [Date.UTC(year, 0, 15, 12) / 1000, Date.UTC(year, 6, 15, 12) / 1000];
-  const said = sh(
+  const said = shIn(
     DUT,
-    rules
-      .map(([, r]) => `echo $(TZ='${r}' date -d @${at[0]} +%d%H%M) $(TZ='${r}' date -d @${at[1]} +%d%H%M)`)
-      .join('\n'),
+    'sh',
+    rules.map(([, r]) => `echo $(TZ='${r}' date -d @${at[0]} +%d%H%M) $(TZ='${r}' date -d @${at[1]} +%d%H%M)`).join('\n') + '\n',
     120_000
   ).split('\n');
   expect(said).toHaveLength(rules.length);

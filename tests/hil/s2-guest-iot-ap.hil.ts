@@ -27,7 +27,7 @@ test.afterEach(async () => {
 
 const card = (page: Page) => page.locator('.main section.panel', { hasText: 'Broadcast on access points' }).first();
 const share = (page: Page) => card(page).getByRole('checkbox', { name: 'Broadcast on access points' });
-const entry = (page: Page) => card(page).locator('li', { hasText: apName() });
+const entry = (page: Page) => card(page).locator('.share-list tbody tr', { hasText: apName() });
 const click = (page: Page) => card(page).locator('label.toggle').click();
 /** Everything of these networks in the settings of the access point. */
 const own = () => sh(AP, "uci show network | grep flux_net_; uci show wireless | grep flux_net_; true");

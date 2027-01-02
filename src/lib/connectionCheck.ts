@@ -130,7 +130,7 @@ function addressAdvice(w: WanStatus): string {
   );
 }
 
-function natNotice(w: WanStatus): NatNotice | null {
+export function natNotice(w: WanStatus): NatNotice | null {
   if (isAccessPoint(w) || !w.ipv4 || !isPrivateIp(w.ipv4)) return null;
   if (isCgnatIp(w.ipv4)) {
     return {

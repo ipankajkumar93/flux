@@ -4,13 +4,15 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { loadIpv6, saveIpv6, type Ipv6Cfg } from '../lib/ipv6';
+  import Notice from '../components/Notice.svelte';
+  import { loadIpv6, loadIpv6Status, saveIpv6, type Ipv6Cfg, type Ipv6WanStatus } from '../lib/ipv6';
   import { isIpv6 } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
   import Icon from '../components/Icon.svelte';
 
   let cfg = $state<Ipv6Cfg | null>(null);
+  let status = $state<Ipv6WanStatus>({ delegatedPrefixes: [], hasGlobalAddress: false, missingPrefix: false });
   let orig = $state('');
   let loading = $state(true);
   let error = $state('');
@@ -20,7 +22,16 @@
 
   async function load() {
     loading = true;
-    try { cfg = await loadIpv6(); orig = JSON.stringify(cfg); error = ''; }
+    try {
+      const [nextCfg, nextStatus] = await Promise.all([
+        loadIpv6(),
+        loadIpv6Status().catch(() => ({ delegatedPrefixes: [], hasGlobalAddress: false, missingPrefix: false }))
+      ]);
+      cfg = nextCfg;
+      status = nextStatus;
+      orig = JSON.stringify(cfg);
+      error = '';
+    }
     catch { error = tr('ipv6.couldNotReadTheIpv6', 'Could not read the IPv6 configuration.'); }
     finally { loading = false; }
   }
@@ -78,6 +89,15 @@
     <div class="panel-b">
       {#if cfg.hasWan6}
         <div class="form-row"><div class="lbl">{tr('ipv6.ipv6OnTheInternetConnection', 'IPv6 on the internet connection')}<Help text={tr('ipv6.turnOffOnlyIfYour', 'Turn off only if your ISP has no IPv6 or it causes trouble.')} /></div><div class="ctl"><label class="toggle"><input type="checkbox" aria-label={tr('ipv6.ipv6OnTheInternetConnection', 'IPv6 on the internet connection')} bind:checked={cfg.wanEnabled} /><span class="track"></span><span class="knob"></span></label></div></div>
+        {#if status.delegatedPrefixes.length}
+          <div class="form-row"><div class="lbl">{tr('ipv6.delegatedPrefix', 'Delegated prefix')}<Help text={tr('ipv6.delegatedPrefixHelp', 'The IPv6 range your provider gave this router to share with your networks.')} /></div><div class="ctl"><span class="mono">{status.delegatedPrefixes.join(', ')}</span></div></div>
+        {/if}
+        {#if status.missingPrefix && cfg.lanMode !== 'relay'}
+          <Notice tone="info">
+            <b>{tr('ipv6.noPrefixTitle', 'Your provider gives no IPv6 prefix.')}</b>
+            {tr('ipv6.noPrefixBody', 'Your internet connection has an IPv6 address, but no prefix for devices on your network. Choose Relay below if your provider supports passing addresses through.')}
+          </Notice>
+        {/if}
       {:else}
         <p class="hint u-m-0-0-14">{tr('ipv6.noIpv6WanInterface', 'No IPv6 WAN interface (')}<span class="mono">{tr('ipv6.wan6', 'wan6')}</span>{tr('ipv6.isConfiguredSoThereS', ') is configured, so there\'s nothing to enable on the internet side here.')}</p>
       {/if}

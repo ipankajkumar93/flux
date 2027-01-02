@@ -20,8 +20,10 @@ let dev = '';
 
 const SAVE_DB = `mkdir -p /tmp/hil-usage && cp -a /var/lib/vnstat /var/lib/nlbwmon /tmp/hil-usage/`;
 const BACK_DB = `[ -d /tmp/hil-usage/vnstat ] && { /etc/init.d/vnstat stop; /etc/init.d/nlbwmon stop; sleep 3
-cat /tmp/hil-usage/vnstat/vnstat.db > /var/lib/vnstat/vnstat.db; rm -f /var/lib/vnstat/vnstat.db-journal
-rm -f /var/lib/nlbwmon/*; cp -a /tmp/hil-usage/nlbwmon/. /var/lib/nlbwmon/
+[ -f /var/lib/vnstat/vnstat.db-journal ] && mv /var/lib/vnstat/vnstat.db-journal /tmp/hil-usage/old-journal || true
+cat /tmp/hil-usage/vnstat/vnstat.db > /var/lib/vnstat/vnstat.db
+mkdir -p /tmp/hil-usage/old-nlbw && mv /var/lib/nlbwmon/* /tmp/hil-usage/old-nlbw/ 2>/dev/null || true
+cp -a /tmp/hil-usage/nlbwmon/. /var/lib/nlbwmon/
 /etc/init.d/nlbwmon start; /etc/init.d/vnstat start; rm -rf /tmp/hil-usage; }; true`;
 
 test.beforeAll(() => {
@@ -325,12 +327,12 @@ test('@mutate @usagemore USE-02 USE-04 Watching the LAN as well, one interface t
   const pid0 = sh(GW, 'pidof vnstatd').trim();
   await choose(page, [dev, 'br-lan']);
   await saveButton(page).click();
-  await expect(
-    page
-      .locator('.toast')
-      .filter({ hasText: /^Monitoring .* via vnstat2/ })
-      .first()
-  ).toBeVisible({ timeout: 60_000 });
+  const vnToast = page.locator('.toast').filter({ hasText: /^Monitoring .* via vnstat2/ }).first();
+  if (!(await vnToast.isVisible({ timeout: 60_000 }).catch(() => false))) {
+    const anyToast = await page.locator('.toast').allInnerTexts().catch(() => []);
+    console.log('USE-02 toasts on failure:', anyToast);
+  }
+  await expect(vnToast).toBeVisible({ timeout: 5_000 });
   const watched = () => sh(GW, 'uci get vnstat.@vnstat[0].interface').split(/\s+/).sort();
   expect(watched()).toEqual([dev, 'br-lan'].sort());
   expect(
@@ -445,6 +447,7 @@ test('@mutate @usagemore USE-03 What the page says about a restart, and a damage
   await openRoute(page, 'usage-history');
   const card = main(page).locator('.usage-save');
   const box = main(page).getByRole('checkbox', { name: 'Save usage totals across reboots' });
+  await expect(box).toBeVisible({ timeout: 30_000 });
   await expect(box).not.toBeChecked();
   await expect(card).toContainText('RAM-only');
   await card.getByRole('button').first().click();

@@ -16,6 +16,7 @@
     loadVpn,
     createWgServer,
     addPeer,
+    readWgPublicKey,
     nextFreePeerIp,
     addOvpnClient,
     addWgClient,
@@ -27,13 +28,14 @@
     type WgIface
   } from '../lib/vpn';
   import { generateWgKeypair } from '../lib/wgKeys';
-  import { getWan, getClients, type Client } from '../lib/net';
+  import { defaultRouteDevice, getClients, getKernelRoutes, getWan, type Client } from '../lib/net';
   import { loadInterfaces, type NetInterfaceStatus } from '../lib/lan';
   import { isIfname, isIntIn } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { carriesManagementPath } from '../lib/mgmtGuard';
   import {
     clientRows,
+    competingTunnels,
     configNameFromFile,
     otherPbrIfaces,
     pbrRouteChoices,
@@ -51,6 +53,8 @@
   let clients = $state<Client[]>([]);
   let ifaces = $state<NetInterfaceStatus[]>([]);
   let wanIp = $state('');
+  /** Which device internet traffic leaves through; asked only when two VPNs want it. */
+  let internetDevice = $state('');
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
@@ -90,11 +94,13 @@
         getClients().catch(() => []),
         loadInterfaces().catch(() => [] as NetInterfaceStatus[])
       ]);
+      const clientTunnels = v.wg.filter((x) => x.role === 'client');
+      internetDevice = competingTunnels(clientTunnels).length ? defaultRouteDevice(await getKernelRoutes()) : '';
       vpn = v;
       wanIp = w?.ipv4 || '';
       clients = cl;
       ifaces = ifs;
-      pbrIf = pbrRouteDefault(pbrIf, pbrRouteChoices(v.uplinks ?? [], v.wg.filter((x) => x.role === 'client'), pbrOthers()));
+      pbrIf = pbrRouteDefault(pbrIf, pbrRouteChoices(v.uplinks ?? [], clientTunnels, pbrOthers()));
       error = '';
     } catch {
       error = tr('vpn.couldNotReadTheVpn', 'Could not read the VPN configuration.');
@@ -152,10 +158,18 @@
       toast(tr('vpn.generateOrPasteAPublic', 'Generate or paste a public key'), 'error');
       return;
     }
-    const conf = peerConfigFor(w, generatedPriv, pIp, wanIp);
-    if (!(await wrap(() => addPeer(w.name, pName || 'Device', pKey, pIp || WG_DEFAULT_PEER_IP), 'Device added')))
+    const priv = generatedPriv;
+    const ip = pIp || WG_DEFAULT_PEER_IP;
+    let pub = w.publicKey;
+    if (!(await wrap(() => addPeer(w.name, pName || 'Device', pKey, ip), 'Device added')))
       return;
+    // If wg0 was mid-restart when the page loaded, fetch its public key now so the one-time QR modal is never skipped (VPN-02).
+    if (!pub && priv) pub = await readWgPublicKey(w.name).catch(() => '');
+    const conf = peerConfigFor({ ...w, publicKey: pub }, priv, ip, wanIp);
     if (conf) qrConfig = conf;
+    else if (priv) {
+      toast(tr('vpn.peerAddedNoServerKey', 'Device added, but the router did not report its WireGuard public key yet. Refresh and copy the key manually.'), 'warning');
+    }
     addingFor = '';
     pName = pKey = pIp = generatedPriv = '';
   }
@@ -295,7 +309,7 @@
   {:else if section === 'client'}
     {#if vpn.wgSupport === 'needs-restart'}<WgRestartNotice {busy} onRestart={() => void restartNetwork()} />{/if}
     <VpnClients
-      rows={clientRows(clientWg, clientOvpn)}
+      rows={clientRows(clientWg, clientOvpn, internetDevice)}
       wgSupport={vpn.wgSupport}
       {busy}
       bind:cName

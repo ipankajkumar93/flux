@@ -4,7 +4,7 @@
   import type { Snippet } from 'svelte';
   import { dialogFocus } from '../../lib/a11y';
   import { STEPS } from '../../lib/segmentWizard';
-  import { portal } from '../../lib/uiMotion';
+  import { closing, portal } from '../../lib/uiMotion';
   import Icon from '../Icon.svelte';
   import './steps.css';
 
@@ -31,7 +31,7 @@
 </script>
 
 <!-- Tapping outside does NOT close: on phones that discarded everything typed so far. -->
-<div class="sw-backdrop" role="presentation" use:portal>
+<div class="sw-backdrop" role="presentation" use:portal use:closing>
   <div
     class="sw-dialog"
     role="dialog"

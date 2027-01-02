@@ -3,7 +3,7 @@
   import { dialogFocus } from '../lib/a11y';
   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
-  import { portal } from '../lib/uiMotion';
+  import { closing, portal } from '../lib/uiMotion';
 
   // Reusable accessible confirmation modal (replaces native browser confirm()).
   interface Props {
@@ -93,9 +93,17 @@
     class="overlay"
     role="presentation"
     use:portal
+    use:closing
     onclick={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}
   >
-    <div bind:this={dlg} class="dlg" role="dialog" aria-modal="true" aria-labelledby="mdl-title" use:dialogFocus>
+    <div
+      bind:this={dlg}
+      class="dlg"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mdl-title"
+      use:dialogFocus
+    >
       <div class="mdl-head">
         <span class="hcard-ic {danger ? 'tone-crit' : ''}" aria-hidden="true"><Icon name={danger ? 'i-warn' : 'i-info'} size={18} /></span>
         <h3 id="mdl-title">{title}</h3>

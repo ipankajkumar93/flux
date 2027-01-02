@@ -73,17 +73,18 @@ test(`@mutate @netmore ${rowId('DNS-01')} A device answers to its name, short an
   const card = main(page)
     .locator('.panel')
     .filter({ has: page.getByRole('button', { name: 'Add hostname' }) });
+  // The other router, never this computer: a computer takes over the name its address has (2026-12-29 to 31).
   await card.getByRole('textbox', { name: 'Hostname' }).fill('hilbox');
-  await card.getByRole('textbox', { name: 'IP address' }).fill('192.168.1.132');
+  await card.getByRole('textbox', { name: 'IP address' }).fill(PEER);
   await card.getByRole('button', { name: 'Add hostname' }).click();
   await clickIfShown(
     page.locator('[role="dialog"][aria-labelledby="ca-title"]').getByRole('button', { name: /Keep/ }),
     15_000
   );
   const suffix = uciGet(DUT, 'dhcp.@dnsmasq[0].domain') || 'lan';
-  expect(await waitFor(() => resolve(`hilbox.${suffix}`) === '192.168.1.132', 30_000), `hilbox.${suffix}`).toBe(true);
-  expect(resolve(`hilbox.${suffix}`, PEER, DUT), 'asked by another device').toBe('192.168.1.132');
-  expect(trySh(PEER, `nslookup hilbox ${DUT} 2>/dev/null | grep -c 192.168.1.132`), 'the short name').not.toBe('0');
+  expect(await waitFor(() => resolve(`hilbox.${suffix}`) === PEER, 30_000), `hilbox.${suffix}`).toBe(true);
+  expect(resolve(`hilbox.${suffix}`, PEER, DUT), 'asked by another device').toBe(PEER);
+  expect(trySh(PEER, `nslookup hilbox ${DUT} 2>/dev/null | grep -c '${PEER}$'`), 'the short name').toMatch(/^[1-9]/);
   proof('DNS-01', 'a name answers short and with the local suffix, from the router and from another device');
   expect(trySh(DUT, `ping -c1 -W2 hilbox.${suffix} >/dev/null && echo ok`), 'ping by name').toBe('ok');
   proof('DNS-01', 'ping by name works');

@@ -82,6 +82,15 @@ _daemon_active() {
 	ubus -t 1 list "$name" >/dev/null 2>&1 && return 0
 	return 1
 }
+# Live process check (HW-169): an enabled-but-stopped daemon must NOT report running.
+_daemon_running() {
+	local name="$1" proc="${2:-$1}"
+	[ -x "/etc/init.d/$name" ] || return 1
+	pidof "$proc" >/dev/null 2>&1 && return 0
+	pgrep -x "$proc" >/dev/null 2>&1 && return 0
+	ubus -t 1 list "$name" >/dev/null 2>&1 && return 0
+	return 1
+}
 
 # HW-30: after a Wi-Fi reload, an AP next to a Wi-Fi uplink on the same radio can stay off the air
 # (25.12.7, VERIFIED). The core helper watches for it (dark twice, 8 s apart) and restarts that radio.
@@ -255,6 +264,18 @@ _apply_roaming() {
 _own_roam_code() {
 	[ "$(uci -q get wireless.$1.mobility_domain 2>/dev/null)" = "4f57" ] || return 0
 	uci -q delete wireless.$1.mobility_domain
+}
+
+# 1 while a change on this router still waits for Keep: its Wi-Fi may go back by itself, so it must not be sent on.
+_rollback_pending() {
+	ucode -e '
+		import { glob, stat } from "fs";
+		let now = time(), hit = 0;
+		for (let f in (glob("/var/run/rpcd/snapshot*/*") || [])) {
+			if (now - (stat(f)?.mtime || 0) < 600) { hit = 1; break; }
+		}
+		print(hit);
+	' 2>/dev/null || printf '0'
 }
 
 # Output: "<configured:0|1> <active:0|1> <lan_ap_total> <lan_ap_enabled>"
@@ -1762,7 +1783,7 @@ EOF
 				json_init
 				json_add_boolean usteer "$(_installed /etc/init.d/usteer && echo 1 || echo 0)"
 				json_add_boolean dawn "$(_installed /etc/init.d/dawn && echo 1 || echo 0)"
-				json_add_boolean usteer_active "$(_daemon_active usteer && echo 1 || echo 0)"
+				json_add_boolean usteer_active "$(_daemon_running usteer usteerd && echo 1 || echo 0)"
 				json_add_boolean dawn_active "$(_daemon_active dawn && echo 1 || echo 0)"
 				json_add_string engine "$(_steering_engine)"
 				json_add_boolean umdns "$(_installed /etc/init.d/umdns && echo 1 || echo 0)"
@@ -1806,6 +1827,7 @@ EOF
 				json_add_string profile_rev "${rev:-}"
 				json_add_string gateway_ip "$(uci -q get $CFG.mesh.gateway_ip 2>/dev/null)"
 				json_add_boolean ntp_server_ready "$ntp_ready"
+				json_add_boolean rollback_pending "$(_rollback_pending)"
 				[ "$role" = "agent" ] && json_add_string nets "$(ucode /usr/libexec/flux/ap-nets.uc status 2>/dev/null)"
 				json_dump
 				;;
@@ -2743,6 +2765,8 @@ EOF
 				mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
 				if [ "$role" != "agent" ] || [ "$mode" = "monitor" ]; then
 					json_init; json_add_boolean ok 0; json_add_string message "Sync WiFi only applies to Adopted AP nodes."; json_dump
+				elif [ "$(_rollback_pending)" = "1" ]; then
+					json_init; json_add_boolean ok 0; json_add_string message "A change is waiting to be kept or reverted. Finish it before syncing Wi-Fi."; json_dump
 				else
 					input="$(cat)"
 					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||d));' 2>/dev/null)"

@@ -48,3 +48,16 @@ test('Dual WAN does not act on a failed mwan3 read', async () => {
     router.restore();
   }
 });
+
+test('DWAN-04: clearing health-check addresses (empty array) is refused instead of falling back to defaults', async () => {
+  const router = createMockRouter({ uci: { network: structuredClone(network), mwan3: {} } });
+  try {
+    await assert.rejects(
+      () => saveDualWan('failover', 'wan', 'wanb', { trackIps: [] }),
+      /Enter at least one address for the health check/
+    );
+    assert.ok(!router.calls.some((c) => c.object === 'uci' && ['set', 'add', 'delete', 'apply'].includes(c.method)));
+  } finally {
+    router.restore();
+  }
+});

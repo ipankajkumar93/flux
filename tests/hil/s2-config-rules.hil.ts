@@ -101,7 +101,7 @@ const FAULT: Record<string, Fault> = {
   /** With a queue of SQM on the Gateway; the access point has no SQM, there a speed limit of Flux does the same. */
   offload: {
     title: 'Flow Offloading is bypassing Smart Queues',
-    make: "uci set firewall.@defaults[0].flow_offloading='1'; if [ -e /etc/config/sqm ]; then uci set sqm.hilq=queue; uci set sqm.hilq.interface='hilnone'; uci set sqm.hilq.enabled='1'; uci commit sqm; else uci set flux.hil_limit=limit; uci set flux.hil_limit.enabled='1'; uci commit flux; fi; uci commit firewall",
+    make: "uci set firewall.@defaults[0].flow_offloading='1'; if [ -e /etc/config/sqm ]; then uci set sqm.hilq=queue; uci set sqm.hilq.interface='hilnone'; uci set sqm.hilq.enabled='1'; uci commit sqm; else uci set flux.hil_limit=bw_limit; uci set flux.hil_limit.enabled='1'; uci commit flux; fi; uci commit firewall",
     names: /^firewall\.@defaults\[0\]\.flow_offloading(_hw)?$/,
     after: (ip) => uciGet(ip, 'firewall.@defaults[0].flow_offloading') !== '1'
   },

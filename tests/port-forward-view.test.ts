@@ -10,6 +10,7 @@ import {
   pfFormSnap,
   pfPayload,
   pfReviewDiffs,
+  pfRiskyPortWarning,
   pfRuleSummary,
   withPreset
 } from '../src/lib/portForwardView';
@@ -64,10 +65,17 @@ test('review diff and row summary', () => {
   ]);
   const added = pfReviewDiffs(null, pfPayload(pfFormFromRule(rule)), clients);
   assert.deepEqual(added[1], { label: 'Target device', before: '—', after: 'nas (192.168.1.20)' });
-  assert.equal(
-    pfRuleSummary({ ...rule, port: '80', proto: 'tcp udp', srcIp: '1.2.3.4' }, '', clients),
-    'wan:80 → nas:32400 · TCP/UDP · from 1.2.3.4'
-  );
+  assert.equal(pfRuleSummary({ ...rule, port: '80', proto: 'tcp udp', srcIp: '1.2.3.4' }, '', clients), 'wan:80 → nas:32400 · TCP/UDP · from 1.2.3.4');
+});
+
+test('FWD-07: risky ports warn with concrete consequence; harmless ports do not', () => {
+  for (const p of ['22', '3389', '445', '80', '23', '20-25']) {
+    const w = pfRiskyPortWarning({ ...pfPayload(pfFormFromRule(rule)), port: p });
+    assert.ok(w, `expected warning for ${p}`);
+    assert.match(w, /(anyone|internet|bots|guess)/i);
+  }
+  assert.equal(pfRiskyPortWarning({ ...pfPayload(pfFormFromRule(rule)), port: '25565' }), null);
+  assert.equal(pfRiskyPortWarning({ ...pfPayload(pfFormFromRule(rule)), port: '443', srcIp: '203.0.113.9' }), null);
 });
 
 function fake(fail = false) {

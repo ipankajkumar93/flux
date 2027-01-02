@@ -54,10 +54,10 @@ for (const [route, name] of NETS) {
     await expect(card(page)).toContainText('Now only this router broadcasts it, not');
     await expect(card(page)).toContainText('office-beacon');
     await set(page, true);
-    await expect(card(page).locator('li'), 'nothing is claimed about access points it cannot ask').toHaveCount(0);
+    await expect(card(page).locator('.share-list tbody tr'), 'nothing is claimed about access points it cannot ask').toHaveCount(0);
     await signInToAps(page);
-    await expect(card(page).locator('li')).toHaveCount(1);
-    await expect(card(page).locator('li', { hasText: 'office-beacon' })).toContainText('On the air', { timeout: 30_000 });
+    await expect(card(page).locator('.share-list tbody tr')).toHaveCount(1);
+    await expect(card(page).locator('.share-list tbody tr', { hasText: 'office-beacon' })).toContainText('On the air', { timeout: 30_000 });
     if (route === 'iot-wi-fi') await expect(main(page)).toContainText('Casting, AirPlay and printer search');
     expect(await cardOverflow(page)).toEqual([]);
     if (process.env.SHOT_DIR)

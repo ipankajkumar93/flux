@@ -3,7 +3,7 @@
   import { dialogFocus } from '../lib/a11y';
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
-  import { portal } from '../lib/uiMotion';
+  import { closing, portal } from '../lib/uiMotion';
   import {
     unsavedPrompt,
     cancelUnsavedPrompt,
@@ -32,6 +32,7 @@
     class="overlay"
     role="presentation"
     use:portal
+    use:closing
     onclick={(e) => { if (e.target === e.currentTarget && !$unsavedPrompt.busy) cancelUnsavedPrompt(); }}
   >
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="unsaved-title" use:dialogFocus>

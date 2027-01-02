@@ -10,6 +10,10 @@
     disabled?: boolean;
     compact?: boolean;
     validate?: (item: string) => boolean;
+    /** Refuse invalid tokens instead of keeping them as flagged chips. */
+    rejectInvalid?: boolean;
+    /** Error text shown when rejectInvalid drops an entry (must not echo untrusted input blindly). */
+    invalidMsg?: string;
   }
 
   let {
@@ -20,10 +24,13 @@
     mono = true,
     disabled = false,
     compact = false,
-    validate
+    validate,
+    rejectInvalid = false,
+    invalidMsg = ''
   }: Props = $props();
 
   let draft = $state('');
+  let rejectedMsg = $state('');
 
   const items = $derived(
     String(value || '')
@@ -36,9 +43,15 @@
     const parts = raw.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
     if (!parts.length) return;
     const next = [...items];
+    let skipped = false;
     for (const p of parts) {
+      if (rejectInvalid && validate && !validate(p)) {
+        skipped = true;
+        continue;
+      }
       if (!next.includes(p)) next.push(p);
     }
+    rejectedMsg = skipped ? invalidMsg || tr('tagInput.invalidValue', 'Invalid entry ignored.') : '';
     value = next.join(sep);
   }
 
@@ -55,6 +68,7 @@
       commitTokens(v);
       draft = '';
     } else {
+      rejectedMsg = '';
       draft = v;
     }
   }
@@ -117,7 +131,9 @@
       onblur={onBlur}
     />
   </div>
-  {#if hint && !compact}
+  {#if rejectedMsg}
+    <div class="ti-err" role="alert">{rejectedMsg}</div>
+  {:else if hint && !compact}
     <div class="ti-hint">{hint}</div>
   {/if}
 </div>
@@ -181,4 +197,5 @@
   }
   .ti-wrap.compact .ti-in { min-width: 80px; font-size: 13.5px; }
   .ti-hint { font-size: 12px; color: var(--muted); }
+  .ti-err { font-size: 12px; color: var(--crit-text); }
 </style>

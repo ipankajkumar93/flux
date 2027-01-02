@@ -158,12 +158,13 @@ async function loadSteeringState(info, api) {
   const usteerEntry = Object.entries(usteerVals).find(([, v]) => v && v['.type'] === 'usteer');
   const dawnMetrics = Object.entries(dawnVals).filter(([, v]) => v && v['.type'] === 'metric');
 
-  const hasUsteer = Boolean(
-    info?.usteer || info?.engine === 'usteer' || rcList?.usteer || usteerEntry
-  );
-  const hasDawn = Boolean(
-    info?.dawn || info?.engine === 'dawn' || rcList?.dawn || dawnMetrics.length > 0
-  );
+  // HW-170: trust explicit boolean info.usteer / info.dawn so leftover /etc/config/usteer after removal never looks installed.
+  const hasUsteer = typeof info?.usteer === 'boolean'
+    ? info.usteer
+    : Boolean(info?.engine === 'usteer' || rcList?.usteer || usteerEntry);
+  const hasDawn = typeof info?.dawn === 'boolean'
+    ? info.dawn
+    : Boolean(info?.engine === 'dawn' || rcList?.dawn || dawnMetrics.length > 0);
   const engine = hasUsteer ? 'usteer' : hasDawn ? 'dawn' : 'none';
 
   if (engine === 'usteer') {
@@ -610,7 +611,7 @@ export default {
               ${knobHtml('aggr', tune.aggr, { enabled: anyOn, editable, caption: 'Applies to Seamless roaming, Band Steering and Roaming assistant', aria: 'How firmly to move devices' })}
             </div>
           </div>` : ''}
-          ${managed ? `<div class="hint mx-managed-hint" style="margin-top:8px">Set on the Gateway (<span class="mono">${esc(status.gateway_ip || '')}</span>) and synced to this access point with its Wi-Fi.</div>` : steerTip}
+          ${managed ? `<div class="hint mx-managed-hint" style="margin-top:8px">Set on the Gateway (<span class="mono">${esc(status.gateway_ip || '')}</span>) and synced to this access point with its Wi-Fi.</div>` : ''}${steerTip}
         </div>
       </div>
 
@@ -940,7 +941,14 @@ export default {
 
       const leave = container.querySelector('.mx-leave');
       if (leave) leave.addEventListener('click', async () => {
-        const activeAdopted = (Array.isArray(nodes) ? nodes : []).filter(
+        let liveNodes = nodes;
+        if (status.role === 'controller') {
+          try {
+            const nr = await api.ubus.call('flux.mesh', 'nodes', { refresh: true });
+            if (nr && Array.isArray(nr.nodes)) liveNodes = nr.nodes;
+          } catch { /* keep cached nodes */ }
+        }
+        const activeAdopted = (Array.isArray(liveNodes) ? liveNodes : []).filter(
           (x) => !x.self && x.role !== 'controller' && x.mode !== 'monitor'
         );
         const L = api.copy && api.copy.leaveNetwork;
@@ -965,8 +973,19 @@ export default {
         };
         // Every leave states its consequence first (AGENTS.md §6), in the same popup as Beacons.
         const gwOrphans = status.role === 'controller' && activeAdopted.length > 0;
+        const wirelessOnly = gwOrphans ? activeAdopted.filter((x) => x.backhaul === 'wireless') : [];
         const canRestore = status.role === 'agent' && status.mode !== 'monitor' && Boolean(info && info.snapshot_available);
         const list = activeAdopted.map((x) => x.name || x.ip || 'Beacon').join(', ');
+        const gwParagraphs = gwOrphans
+          ? [
+              `${activeAdopted.length} Adopted AP${activeAdopted.length === 1 ? '' : 's'} still online: ${list}. They will become orphaned and stop receiving Wi-Fi syncs if this Gateway leaves.`,
+              ...(wirelessOnly.length
+                ? [
+                    `${wirelessOnly.map((x) => x.name || x.ip || 'Beacon').join(', ')} ${wirelessOnly.length === 1 ? 'is' : 'are'} connected over Wi-Fi only (no network cable). Leaving the mesh removes that link, so ${wirelessOnly.length === 1 ? 'it' : 'they'} will be cut off and unreachable until you connect a cable.`
+                  ]
+                : [])
+            ]
+          : ['Fast roaming between routers is turned off on this router.'];
         const opts = status.role === 'agent' && L
           ? {
               title: L.title,
@@ -978,9 +997,7 @@ export default {
           : {
               title: 'Leave the mesh?',
               confirmLabel: gwOrphans ? 'Leave anyway' : 'Leave mesh',
-              paragraphs: gwOrphans
-                ? [`${activeAdopted.length} Adopted AP${activeAdopted.length === 1 ? '' : 's'} still online: ${list}. They will become orphaned and stop receiving Wi-Fi syncs if this Gateway leaves.`]
-                : ['Fast roaming between routers is turned off on this router.']
+              paragraphs: gwParagraphs
             };
         if (typeof api.ask !== 'function') { api.toast('Update Flux to leave from this page, or use Beacons.'); return; }
         asking = true;

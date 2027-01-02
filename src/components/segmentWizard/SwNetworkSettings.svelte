@@ -18,9 +18,14 @@
   }
 
   let { form = $bindable(), inventory, open }: Props = $props();
+  let isOpen = $state(false);
+  $effect(() => {
+    // Open automatically when a validation error is inside, without snapping shut once it is fixed.
+    if (open) isOpen = true;
+  });
 </script>
 
-<details class="adv sw-adv" {open}>
+<details class="adv sw-adv" bind:open={isOpen}>
   <summary>{tr('swNetworkSettings.networkSettingsVlanIpRange', 'Network settings (VLAN, IP range, DHCP) · filled in automatically')}</summary>
   <div class="u-grid u-gap-12 u-mt-10">
     <div class="sw-field-row">
@@ -83,6 +88,8 @@
             sep=","
             placeholder={EXAMPLE.segmentDns}
             validate={isIpv4}
+            rejectInvalid
+            invalidMsg={tr('swNetworkSettings.invalidDnsIpv4', 'Enter valid IPv4 DNS addresses only.')}
             compact
           />
         </div>

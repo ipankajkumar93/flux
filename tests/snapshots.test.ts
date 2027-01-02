@@ -144,3 +144,39 @@ test('snapshot UI: own components, load/error states, passphrase confirm, plain-
   assert.match(restore, /!preview\.sameDevice && !otherDeviceOk/);
   assert.match(restore, /firmware\.snapStagedFirst/);
 });
+
+test('HW-174: flux.snapshot checks free storage with headroom and snapCall reports free space on no_space', async () => {
+  const { createSnapshot } = await import('../src/lib/snapshots');
+  const r = createMockRouter({
+    handlers: {
+      'flux.snapshot.create': () => ({ ok: false, error: 'no_space', free_kb: 120 })
+    }
+  });
+  try {
+    await assert.rejects(() => createSnapshot('Test', 'manual'), /Not enough free storage.*120 KB free/);
+  } finally {
+    r.restore();
+  }
+  const r2 = createMockRouter({
+    handlers: {
+      'flux.snapshot.create': () => ({ ok: false, error: 'no_space', free_kb: 0 })
+    }
+  });
+  try {
+    await assert.rejects(() => createSnapshot('Test', 'manual'), /Not enough free storage.*0 KB free/);
+  } finally {
+    r2.restore();
+  }
+  const helper = readFileSync('openwrt/files/usr/libexec/rpcd/flux.snapshot', 'utf8');
+  assert.match(helper, /df -Pk/);
+  assert.match(helper, /error:\s*'no_space',\s*free_kb:/);
+});
+
+test('HW-183: flux.snapshot locks in /tmp on routers and checks freeKb before lock() on create', () => {
+  const helper = readFileSync('openwrt/files/usr/libexec/rpcd/flux.snapshot', 'utf8');
+  assert.match(helper, /let LOCK = .*\/tmp\/flux-snapshot\.lock/);
+  const createBlock = helper.slice(helper.indexOf("if (method == 'create')"));
+  const freeIdx = createBlock.indexOf('freeKb()');
+  const lockIdx = createBlock.indexOf('if (!lock())');
+  assert.ok(freeIdx > 0 && lockIdx > freeIdx, `expected freeKb() (${freeIdx}) before if (!lock()) (${lockIdx})`);
+});

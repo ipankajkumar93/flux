@@ -378,6 +378,69 @@ export function fastRoamingOptions(encryption: string, enable = true): Record<st
   return {};
 }
 
+const sameList = (a: string[], b: string[]): boolean =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+function findWirelessConflicts(
+  r: WifiRadio,
+  origRadio: WifiRadio,
+  fresh: Record<string, UciSection>,
+  radioOnly: boolean
+): string[] {
+  const conflicts: string[] = [];
+  const dev = fresh[r.id];
+  if (!dev) return conflicts;
+  const radioChecks: Array<['disabled' | 'channel' | 'htmode' | 'country' | 'txpower', string, string, string]> = [
+    ['disabled', truthy(dev.disabled) ? '1' : '0', origRadio.disabled ? '1' : '0', truthy(dev.disabled) ? 'off' : 'on'],
+    ['channel', String(dev.channel ?? 'auto').trim(), String(origRadio.channel).trim(), String(dev.channel ?? 'auto').trim()],
+    ['htmode', String(dev.htmode ?? '').trim(), String(origRadio.htmode).trim(), String(dev.htmode ?? '').trim() || 'default'],
+    ['country', String(dev.country ?? '').trim().toUpperCase(), String(origRadio.country).trim().toUpperCase(), String(dev.country ?? '').trim().toUpperCase() || 'driver default'],
+    ['txpower', String(dev.txpower ?? '').trim(), String(origRadio.txpower).trim(), String(dev.txpower ?? '').trim() || 'auto']
+  ];
+  for (const [k, freshVal, origVal, shown] of radioChecks) {
+    const edited = k === 'disabled' ? r.disabled !== origRadio.disabled : String(r[k]).trim().toUpperCase() !== origVal.toUpperCase();
+    if (edited && freshVal !== origVal) conflicts.push(`${k} is now "${shown}"`);
+  }
+  if (radioOnly) return conflicts;
+  for (const s of r.ssids) {
+    if (!s.ifaceId) continue;
+    const orig = origRadio.ssids.find((x) => x.ifaceId === s.ifaceId);
+    if (!orig) continue;
+    const sec = fresh[s.ifaceId];
+    if (!sec || sec['.type'] !== 'wifi-iface') {
+      conflicts.push(`Wi-Fi network "${orig.ssid || s.ifaceId}" was removed`);
+      continue;
+    }
+    const label = orig.ssid || s.ifaceId;
+    if (s.ssid !== orig.ssid && String(sec.ssid ?? '') !== orig.ssid) {
+      conflicts.push(`Wi-Fi name is now "${String(sec.ssid ?? '')}"`);
+    }
+    if (s.encryption !== orig.encryption && String(sec.encryption ?? 'none') !== orig.encryption) {
+      conflicts.push(`security on "${label}" is now "${String(sec.encryption ?? 'none')}"`);
+    }
+    const clearKey = s.encryption === 'none' || s.encryption === 'owe';
+    if (!clearKey && s.key !== orig.key && String(sec.key ?? '') !== orig.key) {
+      conflicts.push(`password on "${label}" was changed`);
+    }
+    for (const flag of ['disabled', 'hidden', 'isolate'] as const) {
+      if (s[flag] !== orig[flag] && truthy(sec[flag]) !== orig[flag]) {
+        conflicts.push(`${flag} on "${label}" is now ${truthy(sec[flag]) ? 'on' : 'off'}`);
+      }
+    }
+    if (s.roaming !== orig.roaming && truthy(sec.ieee80211r) !== orig.roaming) {
+      conflicts.push(`fast roaming on "${label}" is now ${truthy(sec.ieee80211r) ? 'on' : 'off'}`);
+    }
+    const freshFilter = sec.macfilter === 'allow' || sec.macfilter === 'deny' ? sec.macfilter : '';
+    if (s.macfilter !== orig.macfilter && freshFilter !== orig.macfilter) {
+      conflicts.push(`MAC filter on "${label}" is now "${freshFilter || 'off'}"`);
+    }
+    if (!sameList(s.maclist, orig.maclist) && !sameList(toArr(sec.maclist), orig.maclist)) {
+      conflicts.push(`MAC list on "${label}" was changed`);
+    }
+  }
+  return conflicts;
+}
+
 async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: UbusClient = defaultUbusClient) {
   const clearKey = s.encryption === 'none' || s.encryption === 'owe';
   // 802.11r options are written only when roaming (or open/encrypted) actually changed, so an SSID
@@ -385,34 +448,37 @@ async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: 
   const wasOpen = orig ? orig.encryption === 'none' || orig.encryption === 'owe' : undefined;
   const roamingChanged = !orig || orig.roaming !== s.roaming || wasOpen !== clearKey;
   const vals: Record<string, unknown> = {
-    ssid: s.ssid,
-    encryption: s.encryption,
-    // HW-27: no `wmm`: OpenWrt 25.12 (wifi/ap.uc) always runs WMM and ignores the option.
     ...(roamingChanged ? fastRoamingOptions(s.encryption, s.roaming) : {})
   };
+  if (!orig || s.ssid !== orig.ssid) vals.ssid = s.ssid;
+  if (!orig || s.encryption !== orig.encryption) vals.encryption = s.encryption;
+  // HW-27: no `wmm`: OpenWrt 25.12 (wifi/ap.uc) always runs WMM and ignores the option.
   // HW-55: on/off flags whose default is off: '1' when on; turned off = the option removed (the
   // default), never a written '0'; an SSID that was already off is left as it is.
   const offFlags: ('disabled' | 'hidden' | 'isolate')[] = [];
   for (const k of ['disabled', 'hidden', 'isolate'] as const) {
-    if (s[k]) vals[k] = '1';
-    else if (!orig || orig[k]) offFlags.push(k);
+    if (s[k] && (!orig || !orig[k])) vals[k] = '1';
+    else if (!s[k] && (!orig || orig[k])) offFlags.push(k);
   }
   if (roamingChanged && clearKey && s.roaming) vals.ieee80211r = '1';
-  if (!clearKey) vals.key = s.key;
-  if (s.macfilter) {
-    vals.macfilter = s.macfilter;
-    if (s.maclist.length) vals.maclist = s.maclist;
+  if (!clearKey && (!orig || s.key !== orig.key || wasOpen === true)) vals.key = s.key;
+  const macChanged = !orig || s.macfilter !== orig.macfilter || !sameList(s.maclist, orig.maclist);
+  if (macChanged && s.macfilter) {
+    if (!orig || s.macfilter !== orig.macfilter) vals.macfilter = s.macfilter;
+    if (s.maclist.length && (!orig || !sameList(s.maclist, orig.maclist))) vals.maclist = s.maclist;
   }
-  await client.uciSet('wireless', s.ifaceId, vals);
+  if (Object.keys(vals).length) await client.uciSet('wireless', s.ifaceId, vals);
   if (roamingChanged && vals.ieee80211r === '1') await client.uciDelete('wireless', s.ifaceId, FT_KEY_LOCAL).catch(() => {});
   for (const k of offFlags) await client.uciDelete('wireless', s.ifaceId, k).catch(() => {});
   // Fast roaming turned off (or the network became open): remove 802.11r, the same as Mesh Wi-Fi does.
   if (roamingChanged && vals.ieee80211r === undefined && orig?.roaming !== false) {
     for (const k of FT_OPTION_KEYS) await client.uciDelete('wireless', s.ifaceId, k).catch(() => {});
   }
-  if (clearKey) await client.uciDelete('wireless', s.ifaceId, 'key').catch(() => {});
-  if (!s.macfilter) await client.uciDelete('wireless', s.ifaceId, 'macfilter').catch(() => {});
-  if (!s.macfilter || !s.maclist.length) await client.uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
+  if (clearKey && (!orig || wasOpen === false)) await client.uciDelete('wireless', s.ifaceId, 'key').catch(() => {});
+  if (macChanged && !s.macfilter && (!orig || orig.macfilter)) await client.uciDelete('wireless', s.ifaceId, 'macfilter').catch(() => {});
+  if (macChanged && (!s.macfilter || !s.maclist.length) && (!orig || orig.maclist.length > 0)) {
+    await client.uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
+  }
 }
 
 /** Validate the radio-level fields before they reach UCI (C-36). Empty string means OK. */
@@ -454,6 +520,16 @@ export async function saveWireless(
     // value committed meanwhile (e.g. in LuCI) is not overwritten by the stale load-time snapshot.
     const fresh = await getUciConfig('wireless', client);
     if (fresh[r.id]?.['.type'] !== 'wifi-device') throw new Error(tr('wireless.radioNoLongerExistsReload', 'Radio {id} no longer exists. Reload the page.', { id: r.id }));
+    if (origRadio) {
+      const conflicts = findWirelessConflicts(r, origRadio, fresh, radioOnly);
+      if (conflicts.length) {
+        throw new Error(
+          tr('wireless.changedOutsideFlux', 'These Wi-Fi settings changed outside Flux ({details}). Reload the page before applying.', {
+            details: conflicts.join('; ')
+          })
+        );
+      }
+    }
     const changed = (k: 'disabled' | 'channel' | 'htmode' | 'country' | 'txpower'): boolean =>
       !origRadio || String(r[k]).trim() !== String(origRadio[k]).trim();
     if (!radioOnly) {

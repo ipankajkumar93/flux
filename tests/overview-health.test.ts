@@ -91,7 +91,7 @@ test('Overview: Security and Health share one grid cell; Health shows audit coun
   assert.match(nm, /on:?click=\{\(\) => go\('config-health'\)\}/);
   assert.match(nm, /on:?click=\{\(\) => go\('network-doctor'\)\}/);
   assert.match(nm, /runDoctor\(DOCTOR_CACHE_MS, \{ allowPublicIpLookup: false \}\)/, 'Overview uses the cached Doctor result, no ipify call');
-  assert.doesNotMatch(nm, /runFleetConfigAudit/, 'Overview never starts its own fleet scan (Shell does)');
+  assert.doesNotMatch(nm, /runFleetConfigAudit|startFleetAudit/, 'Overview never starts its own fleet scan (Shell does)');
   assert.match(read('src/lib/nav.ts'), /id: 'diagnostics-logs', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'lime'/);
   assert.match(read('src/screens/Doctor.svelte'), /findings = await runDoctor\(0, \{ allowPublicIpLookup \}\);/, 'Doctor page feeds the shared result');
   const css = read('src/app.css');
@@ -126,6 +126,24 @@ test('logout clears Doctor and Config Health results; a run finishing after logo
     release();
     router.restore();
   }
+});
+
+test('the health check is loaded when it runs, and nothing runs after a logout in between', async () => {
+  const { logout } = await import('../src/lib/ubus');
+  const { fleetAuditState, startFleetAudit } = await import('../src/lib/auditStore');
+  const asked: string[] = [];
+  const router = createMockRouter({ handlers: { 'system.board': () => { asked.push('board'); return {}; }, 'session.destroy': () => ({}) } });
+  try {
+    const pending = startFleetAudit();
+    await logout();
+    await pending;
+    assert.deepEqual(asked, [], 'no question to the router for a session that is over');
+    assert.deepEqual(get(fleetAuditState), { loading: false, lastRunAt: 0, report: null, lastError: '' });
+  } finally {
+    router.restore();
+  }
+  for (const f of ['components/Shell', 'components/Topbar', 'components/topbar/NotificationsPanel', 'components/overview/OverviewSecurityHealth'])
+    assert.doesNotMatch(read(`src/${f}.svelte`), /lib\/audit'/, `${f} does not pull the whole check into the first page`);
 });
 
 test('Doctor page: opening runs without the public-IP lookup; Re-run allows it', () => {

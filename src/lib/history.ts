@@ -203,14 +203,20 @@ export async function loadVnstat(): Promise<VnstatData> {
     ifaces.find((i) => i?.name && i.name !== 'lo') ||
     ifaces[0];
   const t = pick?.traffic ?? {};
-  // A null entry (seen in vnStat's arrays) is skipped, not a reason to show nothing at all.
-  const dayArr: VnEntry[] = (Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : [])).filter(Boolean);
-  const monthArr: VnEntry[] = (Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : [])).filter(Boolean);
+  // A null entry (seen in vnStat's arrays) is skipped; entries before 2020 come from an unsynced 1970 clock (USE-02).
+  const saneYear = (e: VnEntry | null | undefined): e is VnEntry => {
+    if (!e) return false;
+    const y = (e.date ?? e)?.year;
+    return !y || y >= 2020;
+  };
+  const dayArr: VnEntry[] = (Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : [])).filter(saneYear);
+  const monthArr: VnEntry[] = (Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : [])).filter(saneYear);
+  const yearArr: VnEntry[] = (Array.isArray(t.year) ? t.year : (Array.isArray(t.years) ? t.years : [])).filter(saneYear);
 
   const days: UsagePoint[] = dayArr.map((d) => ({ label: dayLabel(d), rx: num(d.rx), tx: num(d.tx) })).slice(-30);
   const months: UsagePoint[] = monthArr.map((m) => ({ label: monthLabel(m), rx: num(m.rx), tx: num(m.tx) })).slice(-12);
   const weeks = weeklyUsage(dayArr).slice(-12);
-  const years = yearlyUsage(Array.isArray(t.year) ? t.year : (Array.isArray(t.years) ? t.years : []));
+  const years = yearlyUsage(yearArr);
   const lastDay = dayArr[dayArr.length - 1] ?? {};
   const lastMonth = monthArr[monthArr.length - 1] ?? {};
 

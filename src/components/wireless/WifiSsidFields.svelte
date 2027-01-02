@@ -43,7 +43,14 @@
 <IpDhcpRow network={s.network || 'lan'} info={netInfo} />
 
 <div class="form-row">
-  <div class="lbl">{tr('wifiSsidFields.ssidStatusVisibility', 'SSID status & visibility')}</div>
+  <div class="lbl">
+    {tr('wifiSsidFields.ssidStatusVisibility', 'SSID status & visibility')}<Help
+      text={tr(
+        'wifiSsidFields.hideSsidHelp',
+        'Hide SSID: stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security.'
+      )}
+    />
+  </div>
   <div class="ctl ssid-toggles">
     <div class="ssid-toggle-item">
       <span>{tr('wifiSsidFields.enableThisSsid', 'Enable this SSID')}</span>
@@ -58,15 +65,7 @@
       </label>
     </div>
     <div class="ssid-toggle-item">
-      <span>
-        {tr('wifiSsidFields.hideSsid', 'Hide SSID')}
-        <Help
-          text={tr(
-            'wifiSsidFields.stopsTheNameBeingBroadcast',
-            'Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security.'
-          )}
-        />
-      </span>
+      <span>{tr('wifiSsidFields.hideSsid', 'Hide SSID')}</span>
       <label class="toggle">
         <input
           type="checkbox"

@@ -3,7 +3,7 @@
 // isn't installed the config read fails and we report it as unavailable.
 import { tr } from './i18n';
 import { uciAdd, uciSet, uciDelete, UbusError } from './ubus';
-import { FileList, callChecked, getUciConfig, type UciSection } from './schemas';
+import { DdnsStatusReply, FileList, callChecked, getUciConfig, type UciSection } from './schemas';
 import { statExists } from './capabilities';
 import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
@@ -14,6 +14,8 @@ const UBUS_NOT_FOUND = 4;
 const SECTION_ID_RE = /^[A-Za-z0-9_]+$/;
 const PROVIDER_RE = /^[A-Za-z0-9._-]+$/;
 
+export type DdnsRuntimeState = 'ok' | 'auth_error' | 'network_error' | 'error' | 'paused' | 'unknown';
+
 export interface DdnsService {
   id: string;
   name: string;      // section name (e.g. myddns_ipv4)
@@ -21,6 +23,16 @@ export interface DdnsService {
   hostname: string;  // lookup_host / domain
   username: string;
   enabled: boolean;
+  state: DdnsRuntimeState;
+  lastIp: string;
+  lastUpdate: string;
+  statusError: string;
+}
+
+const VALID_STATES = new Set<DdnsRuntimeState>(['ok', 'auth_error', 'network_error', 'error', 'paused', 'unknown']);
+function normalizeState(raw: string | undefined, enabled: boolean): DdnsRuntimeState {
+  if (!enabled) return 'paused';
+  return raw && VALID_STATES.has(raw as DdnsRuntimeState) ? (raw as DdnsRuntimeState) : 'unknown';
 }
 
 export interface DdnsProvider {
@@ -100,19 +112,29 @@ export async function loadDdns(): Promise<DdnsState> {
   }
   // HW-39: a config left behind after removing ddns-scripts is not an installed DDNS client.
   if (!(await statExists([DDNS_UPDATER]))) return { installed: false, services: [], providers: DDNS_PROVIDERS };
+  const [statusReply, fromRouter] = await Promise.all([
+    callChecked(DdnsStatusReply, 'flux.ddns', 'status', {}, { retries: 0 }).catch(() => null),
+    routerProviders()
+  ]);
+  const statuses = statusReply?.services ?? {};
   const services: DdnsService[] = [];
   for (const [id, s] of Object.entries(values)) {
     if (s?.['.type'] !== 'service') continue;
+    const enabled = text(s.enabled) === '1';
+    const st = statuses[id];
     services.push({
       id,
       name: text(s['.name']) || id,
       provider: text(s.service_name),
       hostname: text(s.lookup_host) || text(s.domain),
       username: text(s.username),
-      enabled: text(s.enabled) === '1'
+      enabled,
+      state: normalizeState(st?.state, enabled),
+      lastIp: text(st?.lastIp),
+      lastUpdate: text(st?.lastUpdate),
+      statusError: text(st?.error)
     });
   }
-  const fromRouter = await routerProviders();
   return { installed: true, services, providers: fromRouter?.length ? fromRouter : DDNS_PROVIDERS };
 }
 

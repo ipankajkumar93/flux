@@ -184,6 +184,7 @@ export interface Exception {
 export interface Shown {
   outcome: string;
   exceptions: Exception[];
+  noDetail?: boolean;
 }
 /** What the page shows for one direction of a zone: the cell of the table, and the same line with its exceptions below. */
 export async function shownPath(page: Page, from: string, to: string): Promise<Shown> {
@@ -193,7 +194,7 @@ export async function shownPath(page: Page, from: string, to: string): Promise<S
   const outcome = ((await label.getAttribute('aria-label')) ?? '').split(': ').pop()!;
   if (outcome === 'not applicable') return { outcome, exceptions: [] };
   const zone = from === 'The internet' ? to : from;
-  if (zone === 'This router') return { outcome, exceptions: [] };
+  if (zone === 'This router') return { outcome, exceptions: [], noDetail: true };
   await main(page).getByRole('tab', { name: zone, exact: true }).click();
   const side = main(page)
     .locator('.am-cols .panel')
@@ -237,9 +238,11 @@ export async function wrongIn(shown: Shown, from: Sender, to: string): Promise<s
   const named = shown.exceptions.flatMap((e) =>
     matching(e.what).map((t) => ({ ...t, allows: e.allows, what: e.what }))
   );
-  if ((shown.outcome === 'Partly') !== shown.exceptions.length > 0)
+  if (!shown.noDetail && (shown.outcome === 'Partly') !== shown.exceptions.length > 0)
     bad.push('Partly without a reason, or a reason without it');
-  const base = shown.outcome === 'Partly' ? !shown.exceptions[0]!.allows : shown.outcome === 'Allowed';
+  const firstAllow = shown.exceptions[0]?.allows;
+  const base =
+    shown.outcome === 'Partly' ? (firstAllow === undefined ? false : !firstAllow) : shown.outcome === 'Allowed';
   const free = (t: Try) => !named.some((n) => n.proto === t.proto && n.port === t.port);
   const plain: Try[] = (
     [

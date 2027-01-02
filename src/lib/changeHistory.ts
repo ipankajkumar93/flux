@@ -9,6 +9,7 @@ import { defaultUbusClient, registerApplyHooks, type UbusClient } from './ubus';
 import { callChecked, getWholeUciConfig, HistoryAck, HistoryGet, HistoryList, type UciSection } from './schemas';
 import { parseUciFile, type UciFileSection } from './uciText';
 import { pageMeta, titles } from './nav';
+import { HIDDEN_OPTIONS } from './secretOptions';
 
 export interface HistoryEntry {
   id: string;
@@ -163,12 +164,20 @@ const optionsOf = (s: UciSection) => Object.keys(s).filter((k) => !k.startsWith(
 /** `@type[n]` is the extended name of an anonymous section (never a real section name). */
 const isAnon = (name: string, s: UciSection) => s['.anonymous'] === true || name.startsWith('@');
 
-const contentKey = (values: Record<string, unknown>) =>
+const hiddenOf = (s: UciSection): string[] => {
+  const names = s[HIDDEN_OPTIONS];
+  return Array.isArray(names) ? names.map(String) : [];
+};
+
+/** `hidden`: options the router holds back; both sides then count only "has one" (their values cannot be compared). */
+const contentKey = (values: Record<string, unknown>, hidden: ReadonlySet<string>) =>
   JSON.stringify(
-    Object.entries(values)
-      .filter(([k]) => !k.startsWith('.'))
-      .map(([k, v]) => [k, Array.isArray(v) ? v.map(String) : String(v)])
-      .sort(([a], [b]) => String(a).localeCompare(String(b)))
+    [
+      ...Object.entries(values)
+        .filter(([k]) => !k.startsWith('.') && !hidden.has(k))
+        .map(([k, v]) => [k, Array.isArray(v) ? v.map(String) : String(v)]),
+      ...[...hidden].filter((k) => k in values || hiddenOf(values as UciSection).includes(k)).map((k) => [k, true])
+    ].sort(([a], [b]) => String(a).localeCompare(String(b)))
   );
 
 /**
@@ -182,10 +191,11 @@ function matchAnonymous(
   anonByType: Map<string, string[]>
 ): Map<number, string> {
   const out = new Map<number, string>();
+  const hidden = new Set(Object.values(current).flatMap(hiddenOf));
   for (const [type, curNames] of anonByType) {
     const olds = [...old.entries()].filter(([, w]) => w.name === undefined && w.type === type).map(([i]) => i);
-    const a = olds.map((i) => contentKey(old[i]!.values));
-    const b = curNames.map((n) => contentKey(current[n]!));
+    const a = olds.map((i) => contentKey(old[i]!.values, hidden));
+    const b = curNames.map((n) => contentKey(current[n]!, hidden));
     const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
     for (let i = a.length - 1; i >= 0; i--)
       for (let j = b.length - 1; j >= 0; j--)
@@ -235,7 +245,7 @@ export function planRestore(old: UciFileSection[], current: Record<string, UciSe
     const changed: Record<string, string | string[]> = {};
     for (const [k, v] of Object.entries(want.values)) if (!same(have[k], v)) changed[k] = v;
     if (Object.keys(changed).length) ops.push({ op: 'set', section, values: changed });
-    for (const k of optionsOf(have)) if (!(k in want.values)) ops.push({ op: 'unset', section, option: k });
+    for (const k of [...optionsOf(have), ...hiddenOf(have)]) if (!(k in want.values)) ops.push({ op: 'unset', section, option: k });
   };
   const add = (want: UciFileSection) => {
     const key = `new:${adds++}`;

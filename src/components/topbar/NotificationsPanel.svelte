@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // The bell's pop-up: fleet updates, Config Health alerts and the footer links.
-  import { fleetAuditState, runFleetConfigAudit } from '../../lib/audit';
+  import { fleetAuditState, startFleetAudit } from '../../lib/auditStore';
   import { session } from '../../lib/stores';
   import { alertChipText, updateChipVersion, updateRowHint, type AlertRouter } from '../../lib/topbarView';
   import { refreshFleetUpdateChecks, type FleetRouterUpdateStatus } from '../../lib/update';
@@ -19,7 +19,7 @@
   let { noPassword, onOpenPassword, pendingUpdates, alertRouters, hasReport, onOpenHealth, onOpenSoftware }: Props = $props();
 
   function scan() {
-    void runFleetConfigAudit().catch(() => {});
+    void startFleetAudit();
     if (!$session.readOnly) void refreshFleetUpdateChecks({ forceRefresh: true }).catch(() => {});
   }
 </script>

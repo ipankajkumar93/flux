@@ -1,5 +1,6 @@
 // Port Forwarding page rules (U-R5x): presets, the form checks (every value reaching UCI is
 // validated here and again by the lib), payload naming, the review diff and row texts.
+import { tr } from './i18n';
 import type { PortFwd } from './firewall';
 import { portSpan } from './dmzRules';
 import { isCidr4, isIpv4, isPortOrRange, prefixToMask, subnetsOverlap } from './validate';
@@ -190,6 +191,26 @@ export function pfRuleSummary(r: PortFwd, wanIp: string, clients: { ip: string; 
 
 export const pfRuleTitle = (r: PortFwd, clients: { ip: string; name: string }[]): string =>
   r.name || deviceName(clients, r.destIp);
+
+/** Well-known risky ports: warn clearly before forwarding them to the whole internet (FWD-07). */
+/** Services that should not be open to everyone. */
+const riskyPorts = (): ReadonlyArray<{ port: number; what: string; why: string }> => [
+  { port: 22, what: 'SSH (22)', why: tr('pfRisk.ssh', 'Anyone on the internet and automated bots will try to guess passwords and break in.') },
+  { port: 23, what: 'Telnet (23)', why: tr('pfRisk.telnet', 'Passwords travel unencrypted and anyone on the internet or bots can attack it.') },
+  { port: 80, what: tr('pfRisk.httpName', 'HTTP / web page (80)'), why: tr('pfRisk.http', 'Anyone on the internet can reach this unencrypted login or device page.') },
+  { port: 443, what: tr('pfRisk.httpsName', 'HTTPS / web page (443)'), why: tr('pfRisk.https', 'Anyone on the internet can reach this login or device page and try to guess passwords.') },
+  { port: 445, what: tr('pfRisk.smbName', 'File sharing SMB (445)'), why: tr('pfRisk.smb', 'Bots on the internet actively attack file sharing to steal or encrypt files.') },
+  { port: 3389, what: tr('pfRisk.rdpName', 'Remote Desktop (3389)'), why: tr('pfRisk.rdp', 'Automated bots on the internet constantly try to guess passwords and take over the computer.') },
+  { port: 5900, what: tr('pfRisk.vncName', 'VNC remote screen (5900)'), why: tr('pfRisk.vnc', 'Anyone on the internet can try to view or control the screen.') }
+];
+
+export function pfRiskyPortWarning(payload: Pick<PfPayload, 'port' | 'srcIp'>): string | null {
+  if (payload.srcIp.trim()) return null;
+  const [from, to] = portSpan(payload.port);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  const hit = riskyPorts().find((r) => r.port >= from && r.port <= to);
+  return hit ? tr('pfRisk.warning', 'Risky port open to everyone ({what}): {why}', { what: hit.what, why: hit.why }) : null;
+}
 
 export const PF_LUCI_ROWS = [
   {

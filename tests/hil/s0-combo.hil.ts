@@ -127,10 +127,11 @@ rm -f /tmp/hil-jobs`
     expect(snapshotIds(GW).filter((i) => !snapshots.includes(i)).length, 'snapshots').toBe(1);
     proof('COMBO-05', 'none of them runs twice');
 
+    // Persistent flock files are safe when unlocked; verify no lock is held and no *.tmp files remain (COMBO-05).
     expect(
       sh(
         GW,
-        "ls -d /var/lock/flux* /tmp/flux-*.lock /tmp/flux-alert-rl/*.lock 2>/dev/null; find /etc/flux /etc/config /tmp -maxdepth 3 -name '*flux*.tmp' 2>/dev/null; find /etc/flux -name '*.tmp'; true"
+        "for f in /var/lock/flux* /tmp/flux-*.lock /tmp/flux-alert-rl/*.lock; do [ -e \"$f\" ] || continue; flock -n \"$f\" true 2>/dev/null || echo \"HELD:$f\"; done; find /etc/flux /etc/config /tmp -maxdepth 3 -name '*flux*.tmp' 2>/dev/null; find /etc/flux -name '*.tmp'; true"
       ),
       'locks and files of a job that did not end'
     ).toBe('');

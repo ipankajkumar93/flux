@@ -3,6 +3,7 @@ import { tr } from './i18n';
 import type { WanStatus } from './net';
 import { isPrivateIp } from './net';
 import type { WanCfg } from './wan';
+import { isIntIn } from './validate';
 
 export const PROTO_LABEL: Record<string, string> = { dhcp: 'Automatic (DHCP)', static: 'Static IP', pppoe: 'PPPoE' };
 
@@ -41,8 +42,8 @@ export function wanDiff(a: WanCfg, b: WanCfg): DiffRow[] {
   }
   if (b.proto === 'pppoe' || a.proto === 'pppoe') {
     add('PPPoE username', v(a.username), v(b.username));
-    if (a.password !== b.password)
-      rows.push({ label: 'PPPoE password', before: a.password ? 'set' : '—', after: 'changed' });
+    if (b.password && a.password !== b.password)
+      rows.push({ label: 'PPPoE password', before: a.passwordSaved || a.password ? 'set' : '—', after: 'changed' });
   }
   add('WAN device', v(a.device), v(b.device));
   add('ISP VLAN', v(a.vlanId), v(b.vlanId));
@@ -50,6 +51,12 @@ export function wanDiff(a: WanCfg, b: WanCfg): DiffRow[] {
   add('MTU', v(a.mtu), v(b.mtu));
   return rows;
 }
+
+/** What an empty PPPoE password field says: the saved password stays, or there is none yet. */
+export const pppoePasswordHint = (cfg: Pick<WanCfg, 'passwordSaved'>): string =>
+  cfg.passwordSaved
+    ? tr('wanView.passwordSaved', 'Saved. Leave empty to keep it')
+    : tr('common.pppoePasswordPlaceholder', 'Password from your ISP');
 
 /** Behind NAT (private WAN address) and the public address is not known to be the same. */
 export const showPublicIpRow = (live: WanStatus, publicIp: string | null): boolean =>
@@ -65,6 +72,37 @@ export const liveIpText = (live: Pick<WanStatus, 'ipv4' | 'ipv4Mask'> & { up?: b
 
 export const pingText = (res: { ok: boolean; output?: string }): string =>
   res.output || (res.ok ? 'Internet reachable (1.1.1.1)' : 'No response');
+
+/** Warning when a valid WAN MTU is below IPv6's 1280-byte minimum (HW-179 / WAN-08). */
+export function mtuWarning(mtu: string): string {
+  const v = mtu.trim();
+  if (!v || !isIntIn(v, 576, 1279)) return '';
+  return tr(
+    'wanView.mtuBelow1280',
+    'MTU {mtu} is below 1280 bytes, so IPv6 will stop working on this connection.',
+    { mtu: v }
+  );
+}
+
+/**
+ * Plain-language reason for a disconnected PPPoE link from recent pppd logs (F-10 / WAN-02).
+ * Only patterns verified on OpenWrt 25.12.7 (`authentication failed` / `auth.*fail`) are surfaced;
+ * never echoes raw log lines.
+ */
+export function pppoeFailureReason(entries: { msg: string }[]): string {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const msg = entries[i]?.msg ?? '';
+    if (!/pppd/i.test(msg)) continue;
+    if (/remote IP address|local\s+IP address|secondary DNS/i.test(msg)) return '';
+    if (/authentication failed|auth\S*\s+fail/i.test(msg)) {
+      return tr(
+        'wanView.pppoeAuthFailed',
+        'Your provider refused the PPPoE username or password. Check them below and click Apply.'
+      );
+    }
+  }
+  return '';
+}
 
 export const wanLuciRows = (iface: string | undefined) => [
   {

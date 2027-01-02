@@ -21,6 +21,7 @@
     type SoftwareList
   } from '../../lib/software';
   import { toast } from '../../lib/toast';
+  import { errorText } from '../../lib/errors';
   import { session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
   import LoadFailed from '../LoadFailed.svelte';
@@ -112,6 +113,10 @@
       if (r.notice) toast(r.notice.text, r.notice.kind);
       else toast(r.ok ? `Removed ${pkgName}` : 'Remove failed', r.ok ? 'info' : 'error');
       if (r.ok) await loadSoftwareTab();
+    } catch (e) {
+      const msg = errorText(e, tr('apSoftwareTab.failedToRemove', 'Failed to remove {pkgName}.', { pkgName }));
+      swLog = msg;
+      toast(msg, 'error');
     } finally {
       swBusy = false;
     }

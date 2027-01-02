@@ -5,7 +5,9 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { loadQos, saveQos, type QosState } from '../lib/qos';
+  import Notice from '../components/Notice.svelte';
+  import { SQM_HIGH_MBPS, loadQos, saveQos, sqmMatchesWan, type QosState } from '../lib/qos';
+  import { errorText } from '../lib/errors';
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
@@ -14,6 +16,12 @@
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
+  const wrongDevice = $derived(
+    Boolean(data?.queue.enabled && data.wanDevice && data.queue.interface && !sqmMatchesWan(data.queue.interface, data.wanDevice))
+  );
+  const highRate = $derived(
+    Boolean(data?.queue.enabled && Math.max(data.queue.downMbps || 0, data.queue.upMbps || 0) > SQM_HIGH_MBPS)
+  );
 
   async function load() {
     loading = true;
@@ -36,7 +44,7 @@
     }
     busy = true;
     try { await saveQos(q); toast(q.enabled ? tr('qos.sqmApplied', 'SQM applied') : tr('qos.sqmOff', 'SQM turned off')); await load(); return true; }
-    catch { toast(tr('qos.couldNotApplyQosSettings', 'Could not apply QoS settings')); return false; }
+    catch (e) { toast(errorText(e, tr('qos.couldNotApplyQosSettings', 'Could not apply QoS settings')), 'error'); return false; }
     finally { busy = false; }
   }
   onDestroy(registerUnsavedGuard({
@@ -59,11 +67,17 @@
   <div class="panel u-max-w-720">
     <div class="panel-h">
       <h2>{tr('qos.sqmCake', 'SQM (CAKE)')}</h2>
-      <span class="statechip {data.queue.enabled && data.running ? 'st-ok' : 'st-paused'} u-ml-auto">
-        {data.queue.enabled && data.running ? tr('common.active', 'Active') : data.queue.enabled ? tr('qos.enabledStopped', 'Enabled (stopped)') : tr('qos.stopped', 'Stopped')}
+      <span class="statechip {data.queue.enabled && data.running ? 'st-ok' : wrongDevice ? 'st-sched' : 'st-paused'} u-ml-auto">
+        {data.queue.enabled && data.running ? tr('common.active', 'Active') : wrongDevice ? tr('qos.notShapingWan', 'Not shaping WAN') : data.queue.enabled ? tr('qos.enabledStopped', 'Enabled (stopped)') : tr('qos.stopped', 'Stopped')}
       </span>
     </div>
     <div class="panel-b">
+    {#if wrongDevice}
+      <Notice tone="warn">
+        <b>{tr('qos.wrongDeviceTitle', 'SQM is not shaping your internet line.')}</b>
+        {tr('qos.wrongDeviceBody', 'SQM is configured on {iface}, but your active internet device is {wan}. Open Advanced details and select {wan} to shape internet traffic.', { iface: data.queue.interface, wan: data.wanDevice })}
+      </Notice>
+    {/if}
     <div class="form-row"><div class="lbl">{tr('qos.turnOnSqm', 'Turn on SQM')}<Help text={tr('qos.shapesYourTrafficJustBelow', 'Shapes your traffic just below your real line speed so no single download can hog the link. Greatly reduces lag during heavy use.')} /></div>
       <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={data.queue.enabled} /><span class="track"></span><span class="knob"></span></label></div></div>
 
@@ -73,6 +87,12 @@
       <div class="form-row"><div class="lbl">{tr('qos.measuredUploadSpeed', 'Measured upload speed')}<Help text={tr('qos.yourRealTestedUploadSpeed', 'Your real, tested upload speed in Mbps — from a speed test, NOT your plan\'s number. Set it to about 85–90% of the tested result. Correct upload is the biggest factor for call/gaming lag.')} /></div>
         <div class="ctl"><input type="number" min="0" step="0.1" bind:value={data.queue.upMbps} class="u-min-w-120" /><span class="hint">{tr('common.mbps', 'Mbps')}</span></div></div>
       <p class="hint u-m-n4-0-10">{tr('qos.useSpeedsFromAReal', 'Use speeds from a real speed test, not the plan you pay for. Set them a bit below your tested result so SQM stays in control of the queue.')}</p>
+      {#if highRate}
+        <Notice tone="info">
+          <b>{tr('qos.highRateTitle', 'Speed may be too high for software shaping.')}</b>
+          {tr('qos.highRateBody', 'Above {limit} Mbps, most home router CPUs cannot keep up with CAKE shaping. Use your real tested speed rather than a higher number.', { limit: SQM_HIGH_MBPS })}
+        </Notice>
+      {/if}
       <div class="form-row"><div class="lbl">{tr('common.mode', 'Mode')}<Help text={tr('qos.simpleSharesTheLinkFairly', 'Simple shares the link fairly between devices. Prioritised also gives interactive traffic (calls, games, DNS) a head start.')} /></div>
         <div class="ctl"><select bind:value={data.queue.script}>
           <option value="piece_of_cake.qos">{tr('qos.simpleFairSharing', 'Simple (fair sharing)')}</option>

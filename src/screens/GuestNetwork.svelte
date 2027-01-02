@@ -4,6 +4,7 @@
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
   import Modal from '../components/Modal.svelte';
+  import Notice from '../components/Notice.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import NetIpv6Card from '../components/NetIpv6Card.svelte';
@@ -238,6 +239,10 @@
     <NetIpv6Card id="guest" network={tr('common.guestWiFi', 'Guest Wi-Fi')} bind:busy />
   </div>
   <GuestIpPanel {subnetIp} {netmask} {dhcpStart} {dhcpLimit} {dhcpDisabled} />
+  <Notice tone="info" role="note" class="u-max-w-720 u-mt-18">
+    <b>{tr('guestNetwork.sharedNamesTitle', 'Shared local names:')}</b>
+    {tr('guestNetwork.sharedNamesBody', 'Devices on Guest Wi-Fi can still look up local names of the main network, because one DNS server answers both. They cannot reach those devices; the firewall blocks guest access to your home network.')}
+  </Notice>
   <details class="adv u-max-w-720 u-mt-18">
     <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
     <div class="advb">

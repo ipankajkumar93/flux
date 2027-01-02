@@ -7,7 +7,7 @@ Mark each item ✅ VERIFIED (with the command/source), ⚠️ UNVERIFIED (with t
 - [ ] No git used. Backups exist in `AUDIT/.backup/U-xxx/`. STATE.md updated.
 - [ ] `npm run check`: 0 errors, 0 warnings (run after the final edit).
 - [ ] `npm run lint:changed -- --backup AUDIT/.backup/U-xxx <changed files>` passes (new files clean + formatted; changed files no new problems).
-- [ ] `npm test`: full suite passes.
+- [ ] `npm test`: full suite passes (during a hardware round: once per round, before the deploy, not after every fix).
 - [ ] UI or `e2e/` changed: `npm run e2e` and `npm run e2e:slow` pass. GitHub's machines are much slower than this one;
       the slow run finds tests and screens that only work when everything is fast.
 - [ ] Hardware test sheet: rows for what is new (normal use, edge, failure, conflict with other features), `retest: <why>` on rows whose

@@ -116,7 +116,7 @@
     <div class="form-row">
       <div class="lbl">
         {tr('alerts.meshOffline', 'An access point goes offline')}<small>
-          {tr('alerts.meshOfflineHint', 'Checked every 5 minutes; again when it is back')}
+          {tr('alerts.meshOfflineHint', 'Checked every 5 minutes. The message comes after two missed checks, and again when it is back.')}
         </small>
       </div>
       <div class="ctl">

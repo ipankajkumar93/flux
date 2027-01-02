@@ -48,11 +48,11 @@ export async function applyWan(page: Page): Promise<string> {
 /** The text of the ? next to a row's label. */
 export async function helpText(page: Page, label: string): Promise<string> {
   const q = formRow(page, label).first().getByRole('button', { name: 'Help' }).first();
-  await q.hover();
+  await q.click();
   const tip = page.getByRole('tooltip');
   await expect(tip).toBeVisible();
   const text = await tip.innerText();
-  await page.mouse.move(0, 0);
+  await page.keyboard.press('Escape');
   await expect(tip).toHaveCount(0);
   return text;
 }

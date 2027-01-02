@@ -9,7 +9,7 @@ import { wirelessStatus } from './net';
 import { stageWanZone } from './firewall';
 import { isSsidValid } from './validate';
 import { inNet, networksOf } from './addressRules';
-import { InterfaceDump, InterfaceStatus, IwinfoScan, callChecked, getUciConfig, type WirelessRadio } from './schemas';
+import { InterfaceDump, InterfaceStatus, IwinfoScan, callChecked, getUciConfig, type UciSection, type WirelessRadio } from './schemas';
 
 export interface ScanResult {
   ssid: string;
@@ -165,18 +165,52 @@ async function stageAndApplyJoin(n: ScanResult, key: string): Promise<void> {
   await uciApplyRollback(120);
 }
 
+export interface CurrentUplink {
+  ssid: string;
+  up: boolean;
+  ip: string;
+  uptime?: number;
+}
+
+/** Current wwan STA uplink configured on this router, or null when none (EXT-01). */
+export async function loadCurrentUplink(): Promise<CurrentUplink | null> {
+  const [wv, st] = await Promise.all([
+    getUciConfig('wireless').catch(() => ({} as Record<string, UciSection>)),
+    callChecked(InterfaceStatus, 'network.interface.wwan', 'status', {}, { retries: 0 }).catch(() => null)
+  ]);
+  const sta = Object.values(wv).find((s) => s?.['.type'] === 'wifi-iface' && s.mode === 'sta' && s.network === 'wwan' && s.disabled !== '1');
+  const ssid = typeof sta?.ssid === 'string' ? sta.ssid : '';
+  if (!ssid) return null;
+  const ip = st?.['ipv4-address']?.[0]?.address ?? '';
+  const uptime = typeof st?.uptime === 'number' ? st.uptime : undefined;
+  return { ssid, up: Boolean(st?.up && ip), ip, ...(uptime !== undefined ? { uptime } : {}) };
+}
+
 /**
  * Did the uplink really come up? Polls the `wwan` interface for an address (C-26): a wrong password
- * leaves the interface down, and "Connected" must not be shown for that.
+ * leaves the interface down, and "Connected" must not be shown for that. When `prevUptime` is given
+ * (re-joining over an active uplink, EXT-02), ignore the pre-apply session until it drops or resets. Joining the same
+ * network with the same password changes nothing, so it never drops: still up at the end means connected.
  */
-export async function waitForUplink(timeoutMs = 25_000, intervalMs = 2_000): Promise<boolean> {
+export async function waitForUplink(timeoutMs = 45_000, intervalMs = 2_000, prevUptime?: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
+  let sawReset = prevUptime === undefined;
+  let upNow = false;
+  if (!sawReset) await new Promise((r) => setTimeout(r, Math.min(4_000, timeoutMs / 4)));
   for (;;) {
     try {
       const st = await callChecked(InterfaceStatus, 'network.interface.wwan', 'status', {}, { retries: 0 });
-      if (st.up && st['ipv4-address'].length) return true;
-    } catch { /* the router may be mid-reload; keep polling */ }
-    if (Date.now() + intervalMs > deadline) return false;
+      const up = Boolean(st.up && st['ipv4-address'].length);
+      upNow = up;
+      if (!up) {
+        sawReset = true;
+      } else if (sawReset || (typeof st.uptime === 'number' && prevUptime !== undefined && st.uptime < prevUptime)) {
+        return true;
+      }
+    } catch {
+      sawReset = true; /* the router may be mid-reload; treat as dropped */
+    }
+    if (Date.now() + intervalMs > deadline) return upNow && !sawReset;
     await new Promise((r) => setTimeout(r, intervalMs));
   }
 }
@@ -191,8 +225,8 @@ async function sameRangeAs(): Promise<string> {
 }
 
 /** After a join: is the uplink there, and what must the user know before Keep? */
-export async function checkJoin(warning: string, timeoutMs?: number): Promise<{ up: boolean; warnings: string[] }> {
-  const up = await waitForUplink(timeoutMs);
+export async function checkJoin(warning: string, timeoutMs?: number, prevUptime?: number): Promise<{ up: boolean; warnings: string[] }> {
+  const up = await waitForUplink(timeoutMs, 2_000, prevUptime);
   const warnings = warning ? [warning] : [];
   if (!up) {
     warnings.push(tr('extend.notConnected', 'The router has not got an address from that network yet. The password may be wrong. Choose Revert to restore the previous settings.'));

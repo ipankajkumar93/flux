@@ -72,8 +72,9 @@ function ensureDir() {
 	return !!stat(BASE);
 }
 
-// One writer at a time (cron and the UI can run create together). A lock older than 60 s is stale.
-let LOCK = BASE + '/.lock';
+// One writer at a time (cron and the UI can run create together). Keep the lock in /tmp on routers so a full /overlay
+// still returns no_space immediately instead of looping on mkdir ENOSPC (HW-183). A lock older than 60 s is stale.
+let LOCK = getenv('FLUX_SNAP_DIR') ? BASE + '/.lock' : '/tmp/flux-snapshot.lock';
 function lock() {
 	if (!ensureDir()) return false;
 	for (let i = 0; i < 20; i++) {
@@ -155,6 +156,18 @@ function sha256Text(text) {
 	unlink(tmp);
 	let m = match(trim(line || ''), /^([0-9a-f]{64})/);
 	return m ? m[1] : '';
+}
+
+/** Available KiB on the filesystem holding BASE (null when df cannot tell). */
+function freeKb() {
+	let p = popen("df -Pk '" + replace(BASE, /'/g, "'\\''") + "' 2>/dev/null", 'r');
+	if (!p) return null;
+	let txt = p.read('all') || '';
+	p.close();
+	let lines = split(trim(txt), '\n');
+	if (length(lines) < 2) return null;
+	let cols = match(trim(lines[length(lines) - 1]), /^\S+\s+[0-9]+\s+[0-9]+\s+([0-9]+)\s/);
+	return cols ? int(cols[1]) : null;
 }
 
 function readTrackedFiles() {
@@ -324,9 +337,15 @@ if (method == 'list') {
 }
 
 if (method == 'create') {
-	if (!lock()) out({ ok: false, error: 'busy' });
 	let files = readTrackedFiles();
 	let canonical = sprintf('%J', files);
+	// HW-174 / HW-183: check free space BEFORE lock() and sha256Text() so a full /overlay returns no_space immediately.
+	let preNeedKb = int((length(canonical) + 1023) / 1024) + 512;
+	let preAvailKb = freeKb();
+	if (preAvailKb != null && preAvailKb < preNeedKb) {
+		out({ ok: false, error: 'no_space', free_kb: preAvailKb });
+	}
+	if (!lock()) out({ ok: false, error: 'busy' });
 	let hash = sha256Text(canonical);
 	if (!hash) fail('hash_failed');
 
@@ -353,8 +372,22 @@ if (method == 'create') {
 		files
 	});
 	if (length(payload) > MAX_BYTES) fail('too_large');
+	// HW-174: leave 512 KB headroom so a snapshot never fills /overlay and breaks UCI commits or rollback.
+	let needKb = int((length(payload) + 1023) / 1024) + 512;
+	let availKb = freeKb();
+	if (availKb != null && availKb < needKb) {
+		unlock();
+		out({ ok: false, error: 'no_space', free_kb: availKb });
+	}
 	let dest = BASE + '/' + id + '.json';
-	if (!writeAtomic600(dest, payload)) fail('write_failed');
+	if (!writeAtomic600(dest, payload)) {
+		let leftKb = freeKb();
+		if (leftKb != null && leftKb < needKb) {
+			unlock();
+			out({ ok: false, error: 'no_space', free_kb: leftKb });
+		}
+		fail('write_failed');
+	}
 
 	push(idx.snapshots, {
 		id,

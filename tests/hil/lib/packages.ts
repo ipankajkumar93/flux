@@ -22,14 +22,16 @@ export const packageState = (ip: string): PackageState => ({
 
 export const hasPackage = (ip: string, name: string): boolean => sh(ip, `apk info -e ${name}; true`) !== '';
 
-export function addPackage(ip: string, name: string): void {
+export function addPackage(ip: string, name: string, timeoutMs = 420_000): void {
   if (!NAME.test(name)) throw new Error(`bad package name ${name}`);
   expect(hasPackage(ip, name), `starts without ${name}`).toBe(false);
-  // Flux's own update check may hold the package lock for a moment.
+  const budget = Math.max(60, Math.floor(timeoutMs / 1000) - 60);
+  // Flux's own update check may hold the package lock for a moment, and large downloads over Wi-Fi can abort;
+  // bound the loop on the router so it never outlives SSH.
   const said = sh(
     ip,
-    `for i in $(seq 30); do { apk update && apk add ${name}; } >/tmp/hil.apk 2>&1 && break; sleep 4; done; tail -3 /tmp/hil.apk; rm -f /tmp/hil.apk`,
-    300_000
+    `end=$(($(date +%s)+${budget})); updated=0; while [ $(date +%s) -lt $end ]; do if [ $updated -eq 0 ]; then apk update >/tmp/hil.apk 2>&1 && updated=1 || echo "apk update retry: $(tail -1 /tmp/hil.apk)" >&2; fi; if [ $updated -eq 1 ]; then apk add ${name} >/tmp/hil.apk 2>&1 && break; fi; grep -qiE 'unable to lock|connection aborted|wget: exited|temporary error|timed out|unreachable' /tmp/hil.apk || [ $updated -eq 0 ] || break; sleep 4; done; tail -5 /tmp/hil.apk; rm -f /tmp/hil.apk`,
+    timeoutMs
   );
   expect(hasPackage(ip, name), `${name} is installed: ${said}`).toBe(true);
 }
@@ -40,9 +42,15 @@ export function dropPackages(before: PackageState, names: string[], paths: strin
   for (const n of names) {
     if (!NAME.test(n)) throw new Error(`bad package name ${n}`);
     if (before.world.split('\n').includes(n)) throw new Error(`${n} was there before the test`);
-    if (!hasPackage(ip, n)) continue;
+    const inWorld = trySh(ip, `grep -qxF '${n}' /etc/apk/world && echo yes; true`) === 'yes';
+    if (!hasPackage(ip, n) && !inWorld) continue;
     trySh(ip, `[ ! -x /etc/init.d/${n} ] || /etc/init.d/${n} stop`, 60_000);
-    trySh(ip, `apk del ${n}`, 180_000);
+    // Retry while a background apk update holds the database lock.
+    trySh(
+      ip,
+      `end=$(($(date +%s)+90)); while [ $(date +%s) -lt $end ]; do apk del ${n} >/tmp/hil.del 2>&1 && break; grep -qi 'unable to lock' /tmp/hil.del || break; sleep 3; done; cat /tmp/hil.del; rm -f /tmp/hil.del`,
+      180_000
+    );
   }
   const had = new Set(before.configs.split('\n'));
   for (const c of sh(ip, 'ls /etc/config').split('\n')) if (c && !had.has(c)) sh(ip, `rm -f '/etc/config/${c}'`);

@@ -80,10 +80,9 @@ test('@mutate @dualwan DWAN-01 Failover: the first line dies behind the modem an
   expect(sh(GW, 'cat /sys/class/net/hilwan/carrier'), 'the cable is still in').toBe('1');
   const down = await until('second');
   console.log(`DWAN-01 on the second line after ${down} ms`);
-  expect(
-    await waitFor(() => /^200 12000000 /.test(trySh(AP, 'cat /tmp/hil-dl.out') ?? ''), 120_000),
-    'the download arrives'
-  ).toBe(true);
+  const dlOk = await waitFor(() => /^200 12000000 /.test(trySh(AP, 'cat /tmp/hil-dl.out') ?? ''), 120_000);
+  if (!dlOk) console.log('DWAN-01 /tmp/hil-dl.out:', trySh(AP, 'cat /tmp/hil-dl.out'));
+  expect(dlOk, 'the download arrives').toBe(true);
   proof('DWAN-01', 'a running download goes on or starts again within that time');
   ispDead(false);
   console.log(`DWAN-01 back on the first line after ${await until('first', 60_000)} ms`);
@@ -93,9 +92,13 @@ test('@mutate @dualwan DWAN-01 Failover: the first line dies behind the modem an
 test('@mutate @dualwan DWAN-01 The page says how long a change takes, and it is true', async ({ page }) => {
   await signIn(page, GW);
   await setDual(page, 'failover');
-  await main(page).locator('details.adv summary').click();
+  await main(page).locator('details.adv summary').filter({ hasText: 'Advanced details' }).click();
   const text = await main(page).innerText();
-  const sec = Number(/(\d+)\s*(?:s|sec|seconds)\b/i.exec(text)?.[1]);
+  // Match the down-after duration ("~25–30 s"), not the earlier "ping every 5 s" interval (DWAN-01).
+  const sec = Number(
+    /down after \d+ missed replies \(~?(?:\d+[–-])?(\d+)\s*(?:s|sec|seconds)\)/i.exec(text)?.[1] ??
+      /(\d+)\s*(?:s|sec|seconds)\b/i.exec(text)?.[1]
+  );
   expect(sec, 'a time in seconds on the page').toBeGreaterThan(0);
   await until('first');
   ispDead(true);
@@ -249,9 +252,13 @@ EOF
       run('curl', ['-s', '-m', '6', '--interface', outside().name, `http://${address}:${PORT}/`]),
       'the answer comes back on the second line'
     ).toBe(server.mark);
+    const wanAddr = sh(
+      GW,
+      'ubus call network.interface.wan status | jsonfilter -e \'@["ipv4-address"][0].address\''
+    ).trim();
     const far = sh(
       AP,
-      `curl -s -m 6 --interface 203.0.113.1 http://$(sed -n 's/^[0-9]* [^ ]* \\([0-9.]*\\) .*/\\1/p' /tmp/hilisp.leases0 | tail -1):${PORT}/; true`
+      `curl -s -m 6 --interface 203.0.113.1 http://${wanAddr}:${PORT}/; true`
     );
     expect(far.trim(), 'and on the first line').toBe(server.mark);
     proof('DWAN-03', 'a port forward answers on the line the request came in on');

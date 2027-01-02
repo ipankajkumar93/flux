@@ -260,7 +260,7 @@ test('LuCI master-data parsers and dynamic loaders (DDNS, htmodes, LEDs, QoS, Br
         }
       };
     }
-    if (obj === 'uci' && method === 'get' && params.config === 'network') {
+    if ((obj === 'uci' || obj === 'flux.config') && method === 'get' && params.config === 'network') {
       return {
         values: {
           guest_br: { '.type': 'device', type: 'bridge', name: 'br-guest' }

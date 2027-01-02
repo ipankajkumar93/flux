@@ -2,6 +2,24 @@
 import { expect, test } from '@playwright/test';
 import { signIn } from './helpers';
 
+test('a page that moves a little under the mouse does not close the help text; moving it away does', async ({ page, hasTouch }) => {
+  test.skip(hasTouch, 'mouse only');
+  await signIn(page, '#administration');
+  const q = page.locator('.main').getByRole('button', { name: 'Help', exact: true }).nth(2);
+  const tip = page.locator('.help-float');
+  await q.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await page.waitForTimeout(600);
+  await q.hover();
+  await expect(tip).toBeVisible();
+  const before = (await q.boundingBox())!.y;
+  await page.locator('.main').evaluate((m) => m.scrollBy({ top: -3, behavior: 'instant' }));
+  await page.waitForTimeout(200);
+  expect((await q.boundingBox())!.y).not.toBe(before);
+  await expect(tip, 'still open').toBeVisible();
+  await page.locator('.main').evaluate((m) => m.scrollBy({ top: -200, behavior: 'instant' }));
+  await expect(tip, 'the button is no longer under the mouse').toHaveCount(0);
+});
+
 for (const route of ['overview', 'main-wi-fi', 'administration']) {
   test(`Help opens and closes by tap, mouse and keyboard on ${route}`, async ({ page, hasTouch }, info) => {
     await signIn(page, `#${route}`);
@@ -34,6 +52,16 @@ for (const route of ['overview', 'main-wi-fi', 'administration']) {
       await expect(tip, 'closed').toHaveCount(0);
     }
     if (hasTouch) return;
+    // Clicking with a mouse after hover must pin the tooltip open instead of immediately closing it.
+    const first = help.first();
+    await first.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(200);
+    await first.click();
+    await expect(tip, 'mouse click pins Help open').toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(tip, 'stays open after mouse leaves').toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tip, 'Escape closes pinned Help').toHaveCount(0);
     await page.keyboard.press('Tab');
     for (let i = 0; i < 90 && !(await tip.count()); i++) await page.keyboard.press('Tab');
     await expect(tip, 'keyboard focus shows it').toBeVisible();

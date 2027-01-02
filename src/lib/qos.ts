@@ -70,6 +70,10 @@ export const sqmStateFile = (iface: string): string => `/var/run/sqm/${iface}.st
 
 /** HW-36: shipped by sqm-scripts and removed with it (VERIFIED `apk info -L`); apk keeps a changed /etc/config/sqm. */
 export const SQM_RUNNER = '/usr/lib/sqm/run.sh';
+/** Above this rate (Mbps), most home router CPUs cannot sustain software CAKE shaping (HW-191). */
+export const SQM_HIGH_MBPS = 1000;
+/** True when SQM shapes the active internet device, or when no WAN device could be detected (HW-190). */
+export const sqmMatchesWan = (iface: string, wanDevice: string): boolean => !wanDevice || iface === wanDevice;
 
 async function sqmShaping(iface: string): Promise<boolean> {
   if (!/^[A-Za-z0-9._@-]{1,32}$/.test(iface)) return false;
@@ -110,7 +114,7 @@ export async function loadQos(): Promise<QosState> {
     const iface = text(s.interface) || wanDevice;
     return {
       installed: true,
-      running: rcRunning || (text(s.enabled) === '1' && (await sqmShaping(iface))),
+      running: (rcRunning || (text(s.enabled) === '1' && (await sqmShaping(iface)))) && sqmMatchesWan(iface, wanDevice),
       wanDevice,
       devices: collectQosDevices(wanDevice, iface, devList),
       queue: {

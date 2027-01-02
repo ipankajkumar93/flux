@@ -1,6 +1,9 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import NotInstalled from '../components/NotInstalled.svelte';
+  import NatNotice from '../components/NatNotice.svelte';
+  import { natNotice } from '../lib/connectionCheck';
+  import { getWan, type WanStatus } from '../lib/net';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -15,6 +18,8 @@
   import { registerUnsavedGuard } from '../lib/unsaved';
 
   let data: DdnsState = $state({ installed: false, services: [], providers: DDNS_PROVIDERS });
+  let wanStatus = $state<WanStatus | null>(null);
+  const nat = $derived(wanStatus ? natNotice(wanStatus) : null);
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
@@ -28,7 +33,9 @@
   async function load() {
     loading = true;
     try {
-      data = await loadDdns();
+      const [d, w] = await Promise.all([loadDdns(), getWan().catch(() => null)]);
+      data = d;
+      wanStatus = w;
       if (data.providers.length && !data.providers.some((p) => p.value === nProvider)) {
         nProvider = data.providers[0]!.value;
       }
@@ -80,6 +87,24 @@
     finally { busy = false; }
   }
   const providerLabel = (v: string) => data.providers.find((p) => p.value === v)?.label || DDNS_PROVIDERS.find((p) => p.value === v)?.label || v;
+  const statusChip = (s: DdnsState['services'][number]): { cls: string; text: string } => {
+    if (!s.enabled || s.state === 'paused') return { cls: 'st-sched', text: tr('common.paused', 'Paused') };
+    if (s.state === 'ok') return { cls: 'st-ok', text: tr('ddns.statusUpdated', 'Updated') };
+    if (s.state === 'auth_error') return { cls: 'st-crit', text: tr('ddns.statusAuthRefused', 'Auth refused') };
+    if (s.state === 'network_error') return { cls: 'st-warn', text: tr('ddns.statusUnreachable', 'Cannot reach') };
+    if (s.state === 'error') return { cls: 'st-crit', text: tr('common.error', 'Error') };
+    return { cls: 'st-ok', text: tr('common.active', 'Active') };
+  };
+  const statusMeta = (s: DdnsState['services'][number]): string => {
+    const parts: string[] = [];
+    if (s.statusError) parts.push(s.statusError);
+    if (s.lastIp) parts.push(tr('ddns.lastIp', 'IP {ip}', { ip: s.lastIp }));
+    if (s.lastUpdate) {
+      const n = Number(s.lastUpdate);
+      parts.push(Number.isFinite(n) && n > 1_000_000_000 ? new Date(n * 1000).toLocaleString() : s.lastUpdate);
+    }
+    return parts.join(' · ');
+  };
 </script>
 
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('ddns.reachYourRouterByName', 'Reach your router by name even when your internet provider changes its IP address.')}</p></div></div>
@@ -88,21 +113,27 @@
   <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
-{:else if !data.installed}
-  <NotInstalled feature={tr('ddns.dynamicDns', 'Dynamic DNS')} pkg="ddns-scripts" then={tr('ddns.thenComeBackHereTo', 'then come back here to add a hostname.')} />
 {:else}
+  {#if nat}
+    <NatNotice {nat} class="u-max-w-720 u-mb-16" />
+  {/if}
+  {#if !data.installed}
+    <NotInstalled feature={tr('ddns.dynamicDns', 'Dynamic DNS')} pkg="ddns-scripts" then={tr('ddns.thenComeBackHereTo', 'then come back here to add a hostname.')} />
+  {:else}
   <div class="panel u-max-w-720 u-mb-16">
     <div class="panel-h"><h2>{tr('ddns.hostnames', 'Hostnames')}</h2><span class="sub">{tr('ddns.configured', '{count} configured', { count: data.services.length })}</span></div>
     <div class="panel-b">
       {#each data.services as s (s.id)}
+        {@const chip = statusChip(s)}
+        {@const meta = statusMeta(s)}
         <div class="devrow2 u-cursor-default">
           <span class="ic"><Icon name="i-dns" size={18} /></span>
           <span class="dn">
             <b>{s.hostname || s.name}</b>
-            <small>{providerLabel(s.provider)}{s.username ? ' · ' + s.username : ''}</small>
+            <small>{providerLabel(s.provider)}{s.username ? ' · ' + s.username : ''}{meta ? ' · ' + meta : ''}</small>
           </span>
-          <span class="statechip {s.enabled ? 'st-ok' : 'st-sched'}">{s.enabled ? tr('common.active', 'Active') : tr('common.paused', 'Paused')}</span>
-          <label class="toggle"><input type="checkbox" checked={s.enabled} onchange={(e) => toggle(s.id, e.currentTarget.checked)} disabled={busy} /><span class="track"></span><span class="knob"></span></label>
+          <span class="statechip {chip.cls}">{chip.text}</span>
+          <label class="toggle"><input type="checkbox" aria-label={tr('ddns.useName', 'Keep {name} up to date', { name: s.hostname || s.name })} checked={s.enabled} onchange={(e) => toggle(s.id, e.currentTarget.checked)} disabled={busy} /><span class="track"></span><span class="knob"></span></label>
           <button class="btn sm" onclick={() => remove(s.id)} disabled={busy}><Icon name="i-trash" size={14} /> {tr('common.remove', 'Remove')}</button>
         </div>
       {/each}
@@ -134,4 +165,5 @@
   <LuciMap maxWidth="720px" rows={[
     { what: 'Add, enable/disable, or delete DDNS hostnames & provider credentials', luci: 'Services → Dynamic DNS', config: '/etc/config/ddns' }
   ]} />
+  {/if}
 {/if}

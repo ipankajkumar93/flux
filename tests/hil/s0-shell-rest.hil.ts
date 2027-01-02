@@ -1,5 +1,5 @@
 // The frame around the pages, the parts that need more than a page: the cable of this computer (SHELL-10), Escape in every
-// dialog (SHELL-13), the Gateway without its mesh package (SHELL-20).
+// dialog (SHELL-13), the Gateway without its mesh package (SHELL-20), motion (SHELL-22).
 import { expect, test, type Page } from '@playwright/test';
 import { DUT, ON_AP, expectColumn } from './lib/dut';
 import { onLan } from './lib/laptop';
@@ -64,7 +64,8 @@ test('@shellrest SHELL-13 Every dialog of every page: Escape closes it and the f
   test.setTimeout(3_600_000);
   // First what the pages call by themselves. Then every button is pressed, and any other call is refused before it
   // leaves the browser: nothing can be changed by this test.
-  const reads = new Set<string>();
+  // Pre-seed idempotent session probes called during signIn before page.route installs (SHELL-13).
+  const reads = new Set<string>(['session access', 'session get', 'session list']);
   let open = true;
   const calls = (body: string): string[] => {
     const all = JSON.parse(body) as { params?: unknown[] } | { params?: unknown[] }[];
@@ -171,4 +172,75 @@ test('@mutate @shellrest SHELL-20 The Gateway without the mesh package: everythi
     trySh(DUT, `[ ! -e /tmp/hil-none ] || { ${undo}; }; true`, 60_000);
   }
   expect(await waitFor(() => trySh(DUT, "ubus list | grep -c '^flux.mesh$'") === '1', 30_000), 'back').toBe(true);
+});
+
+test('@shellrest SHELL-22 What opens comes in smoothly, closes at once, and stands still with less motion', async ({
+  page,
+  browser
+}) => {
+  test.setTimeout(400_000);
+  await page.addInitScript(() => {
+    const w = window as unknown as { hilMoves: number };
+    w.hilMoves = 0;
+    document.addEventListener(
+      'animationstart',
+      (e) => void (/^flux-(in|reveal)$/.test(e.animationName) && w.hilMoves++),
+      true
+    );
+  });
+  const moves = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { hilMoves: number };
+      const n = w.hilMoves;
+      w.hilMoves = 0;
+      return n;
+    });
+  await signIn(page, DUT, 'overview');
+  const still: string[] = [];
+  for (const route of ['main-wi-fi', 'devices', 'local-network', 'administration', 'beacons']) {
+    await moves();
+    await openRoute(page, route);
+    await page.waitForTimeout(800);
+    if (!(await moves())) still.push(route);
+    const tab = main(page).locator('.seg[role=tablist] button:not(.active):not(:disabled)').first();
+    if (!(await tab.count())) continue;
+    await tab.click();
+    await page.waitForTimeout(800);
+    if (!(await moves())) still.push(`${route}: another tab`);
+  }
+  expect(still, 'appeared without coming in').toEqual([]);
+  proof('SHELL-22', 'pages and tabs come in smoothly with the speed of the real router');
+
+  const search = page.getByRole('dialog', { name: 'Search Flux' });
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search, 'gone for keyboard and screen reader').toHaveCount(0, { timeout: 500 });
+  await expect(page.locator('.flux-closing'), 'no picture of it stays').toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeVisible();
+  proof('SHELL-22', 'a window that closes is gone at once and opens again right away');
+
+  const calm = await browser.newContext({ reducedMotion: 'reduce', ignoreHTTPSErrors: true });
+  try {
+    const quiet = await calm.newPage();
+    await signIn(quiet, DUT, 'overview');
+    await quiet.keyboard.press('Control+k');
+    await expect(quiet.getByRole('dialog', { name: 'Search Flux' })).toBeVisible();
+    const long = await quiet.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter(
+            (a) =>
+              a instanceof CSSAnimation &&
+              /^flux-(in|reveal)$/.test(a.animationName) &&
+              Number(a.effect?.getTiming().duration) > 20
+          ).length
+    );
+    expect(long).toBe(0);
+  } finally {
+    await calm.close();
+  }
+  proof('SHELL-22', 'with "less motion" set on the device nothing moves');
 });

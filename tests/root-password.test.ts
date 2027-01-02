@@ -15,6 +15,7 @@ import {
 import { setPassword } from '../src/lib/system';
 import { alertRoutersOf } from '../src/lib/topbarView';
 import { logout } from '../src/lib/ubus';
+import { getBeaconClient, resetAllBeaconSessions, signInBeacon } from '../src/lib/beaconSession';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
 /** A router with this root password. Like rpcd, it accepts everything while none is set. */
@@ -62,6 +63,71 @@ test('the notice: on without a password, off once one is set, never carried over
     await logout();
     assert.equal(get(rootPasswordMissing), false);
   } finally {
+    router.restore();
+  }
+});
+
+test('HW-192/HW-193: idle local refresh skips remote AP logins, probe sessions are destroyed, and logout destroys beacon sessions', async () => {
+  const destroyed: string[] = [];
+  const apCalls: string[] = [];
+  let seq = 0;
+  const router = createMockRouter({
+    handlers: {
+      'session.login': (p) => ({
+        ubus_rpc_session: `${String(++seq).padStart(32, 'a')}`,
+        data: { username: String(p.username || 'root') }
+      }),
+      'session.destroy': (_p, ctx) => {
+        destroyed.push(ctx.session);
+        return {};
+      },
+      'flux.ap.call': (p) => {
+        const b = p.body as { id?: number; method?: string; params?: unknown[] };
+        const obj = b.params?.[1];
+        const meth = b.params?.[2];
+        apCalls.push(`${String(obj)}.${String(meth)}`);
+        if (obj === 'session' && meth === 'login') {
+          return {
+            ok: true,
+            scheme: 'https',
+            response: {
+              jsonrpc: '2.0',
+              id: b.id,
+              result: [0, { ubus_rpc_session: `${String(++seq).padStart(32, 'b')}`, data: { username: 'root' } }]
+            }
+          };
+        }
+        if (obj === 'session' && meth === 'destroy') {
+          destroyed.push(String(b.params?.[0] ?? ''));
+          return { ok: true, scheme: 'https', response: { jsonrpc: '2.0', id: b.id, result: [0, {}] } };
+        }
+        return { ok: true, scheme: 'https', response: { jsonrpc: '2.0', id: b.id, result: [0, {}] } };
+      },
+      'flux.mesh.info': () => ({ paired: true })
+    }
+  });
+  resetAllBeaconSessions();
+  try {
+    // Probe login destroys its temporary session immediately (HW-192).
+    assert.equal(await hasNoRootPassword(), true);
+    assert.ok(destroyed.some((s) => s.endsWith('1')), 'local probe session destroyed');
+
+    // refreshRootPassword(false) must not probe remote APs (HW-192).
+    noteRootPasswords([{ ip: '192.168.1.2', name: 'ap', noRootPassword: true }], '192.168.1.1');
+    apCalls.length = 0;
+    await refreshRootPassword(false);
+    assert.equal(apCalls.filter((c) => c === 'session.login').length, 0, 'no remote login on idle poll');
+
+    // logout() destroys beacon session before clearing clients (HW-193).
+    await signInBeacon('192.168.1.2', 'root', '', true);
+    const apSid = getBeaconClient('192.168.1.2').getSession();
+    assert.match(apSid, /^[0-9a-f]{32}$/);
+    apCalls.length = 0;
+    await logout();
+    assert.ok(apCalls.includes('session.destroy'), 'logout sent session.destroy to beacon');
+    assert.ok(destroyed.includes(apSid), 'beacon session destroyed on logout');
+  } finally {
+    resetAllBeaconSessions();
     router.restore();
   }
 });

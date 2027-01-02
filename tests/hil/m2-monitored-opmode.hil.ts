@@ -16,6 +16,7 @@
 // Needs R2 monitored (m-monitored M1).
 import { test, expect, type Page } from '@playwright/test';
 import { GW, AP, sh, trySh, uciGet, uciChanges, configSnapshot, changedConfigs, waitFor } from './lib/router';
+import { proof } from './lib/proof';
 import { signIn, openRoute } from './lib/ui';
 
 const main = (page: Page) => page.locator('.main');
@@ -29,7 +30,9 @@ test.beforeAll(() => {
   expect(uciChanges(AP), 'R2 starts clean').toBe('');
 });
 
-test('@monopmode OPMODE-MON Monitored AP Operation Mode: form = R2\'s uci; Disable / DNS edit / other cards without applying; read-only', async ({ page }) => {
+test("@monopmode OPMODE-MON Monitored AP Operation Mode: form = R2's uci; Disable / DNS edit / other cards without applying; read-only", async ({
+  page
+}) => {
   test.setTimeout(240_000);
   const cfg0 = configSnapshot(AP);
   // R2's own state, as the page reads it (src/lib/apMode.ts).
@@ -38,13 +41,18 @@ test('@monopmode OPMODE-MON Monitored AP Operation Mode: form = R2\'s uci; Disab
   const gw = uciGet(AP, 'network.lan.gateway');
   const dns = uciGet(AP, 'network.lan.dns').split(/\s+/).filter(Boolean);
   const wiredAp = uciGet(AP, 'dhcp.lan.ignore') === '1';
-  const sta = sh(AP, "uci show wireless | grep -c \"\\.mode='sta'\" || true").trim() !== '0';
+  const sta = sh(AP, 'uci show wireless | grep -c "\\.mode=\'sta\'" || true').trim() !== '0';
   const wanDev = uciGet(AP, 'network.wan.device');
   const lanDev = uciGet(AP, 'network.lan.device') || 'br-lan';
-  const brSec = sh(AP, `uci show network | sed -n "s/^network\\.\\([^.]*\\)\\.name='${lanDev}'$/\\1/p" | head -1`).trim();
+  const brSec = sh(
+    AP,
+    `uci show network | sed -n "s/^network\\.\\([^.]*\\)\\.name='${lanDev}'$/\\1/p" | head -1`
+  ).trim();
   const ports = brSec ? uciGet(AP, `network.${brSec}.ports`).split(/\s+/) : [];
   const servicesOff = !enabledAtBoot('firewall') || !enabledAtBoot('odhcpd');
-  console.log(`OPMODE-MON R2: lan ${ip}/${mask} gw=${gw || '-'} dns=${dns.join(',') || '-'} dhcpOff=${wiredAp} sta=${sta} wan=${wanDev || '-'} in ${brSec || '-'}=${ports.includes(wanDev)} servicesOff=${servicesOff}`);
+  console.log(
+    `OPMODE-MON R2: lan ${ip}/${mask} gw=${gw || '-'} dns=${dns.join(',') || '-'} dhcpOff=${wiredAp} sta=${sta} wan=${wanDev || '-'} in ${brSec || '-'}=${ports.includes(wanDev)} servicesOff=${servicesOff}`
+  );
   expect(wiredAp && !sta, 'lab: R2 is a Wired AP (S1c)').toBe(true);
 
   await signIn(page, AP);
@@ -56,17 +64,23 @@ test('@monopmode OPMODE-MON Monitored AP Operation Mode: form = R2\'s uci; Disab
   await expect(card('Wireless AP / Bridge')).not.toContainText('Active');
   await expect(main(page).getByRole('heading', { name: 'Wired Access Point Settings' })).toBeVisible();
 
-  await expect(main(page).getByRole('combobox', { name: 'Router address on main network' })).toHaveValue(uciGet(AP, 'network.lan.proto') === 'dhcp' ? 'dhcp' : 'static');
+  await expect(main(page).getByRole('combobox', { name: 'Router address on main network' })).toHaveValue(
+    uciGet(AP, 'network.lan.proto') === 'dhcp' ? 'dhcp' : 'static'
+  );
   await expect(main(page).getByRole('textbox', { name: 'Router address' })).toHaveValue(ip!);
   await expect(main(page).getByRole('textbox', { name: 'Subnet mask' })).toHaveValue(mask);
   await expect(main(page).getByRole('textbox', { name: 'Gateway address' })).toHaveValue(gw || '192.168.1.1');
-  for (const d of dns.length ? dns : [gw || '192.168.1.1']) await expect(main(page).getByRole('button', { name: `Remove ${d}`, exact: true }), `DNS chip ${d}`).toBeVisible();
+  for (const d of dns.length ? dns : [gw || '192.168.1.1'])
+    await expect(main(page).getByRole('button', { name: `Remove ${d}`, exact: true }), `DNS chip ${d}`).toBeVisible();
   const wan = main(page).getByRole('checkbox', { name: 'Include WAN port as LAN/uplink' });
   if (await wan.count()) await expect(wan).toBeChecked({ checked: ports.includes(wanDev) });
   else console.log('OPMODE-MON: WAN port cannot be bridged on this hardware (hint shown)');
-  await expect(main(page).getByRole('checkbox', { name: 'Turn off DHCP & firewall' })).toBeChecked({ checked: servicesOff });
+  await expect(main(page).getByRole('checkbox', { name: 'Turn off DHCP & firewall' })).toBeChecked({
+    checked: servicesOff
+  });
   const update = main(page).getByRole('button', { name: 'Update', exact: true });
   await expect(update, 'nothing changed yet').toBeDisabled();
+  proof('OPMODE-MON', 'Wired Access Point is active and the form shows the settings of the router', 'Monitored AP');
 
   // Disable: asks, cancelled.
   await main(page).getByRole('button', { name: 'Disable', exact: true }).click();
@@ -75,16 +89,20 @@ test('@monopmode OPMODE-MON Monitored AP Operation Mode: form = R2\'s uci; Disab
   await expect(dlg.getByRole('button', { name: 'Disable & switch to Gateway' })).toBeVisible();
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   await expect(dlg).toBeHidden();
+  proof('OPMODE-MON', 'Disable asks first, Cancel changes nothing', 'Monitored AP');
 
   // A DNS chip removed → Update on; typed back → Update off again (never pressed).
   const last = dns.length ? dns[dns.length - 1]! : gw || '192.168.1.1';
-  await main(page).getByRole('button', { name: `Remove ${last}`, exact: true }).click();
+  await main(page)
+    .getByRole('button', { name: `Remove ${last}`, exact: true })
+    .click();
   await expect(update, 'a change enables Update').toBeEnabled();
   const box = main(page).getByRole('textbox', { name: 'DNS server(s)' });
   await box.fill(last);
   await box.press('Enter');
   await expect(main(page).getByRole('button', { name: `Remove ${last}`, exact: true })).toBeVisible();
-  await expect(update, 'back to R2\'s value: nothing to update').toBeDisabled();
+  await expect(update, "back to R2's value: nothing to update").toBeDisabled();
+  proof('OPMODE-MON', 'Update is off until something changed', 'Monitored AP');
 
   // The other cards only show their panels.
   await card('Gateway').click();
@@ -97,10 +115,13 @@ test('@monopmode OPMODE-MON Monitored AP Operation Mode: form = R2\'s uci; Disab
 
   expect(uciChanges(AP), 'nothing staged').toBe('');
   expect(changedConfigs(cfg0, configSnapshot(AP)), 'R2 /etc/config unchanged').toEqual([]);
+  proof('OPMODE-MON', 'the other cards only show their panels', 'Monitored AP');
+  proof('OPMODE-MON', 'nothing is written', 'Monitored AP');
   expect(uciGet(AP, 'flux.mesh.mode'), 'still Monitored').toBe('monitor');
 });
 
-const bootState = () => ['firewall', 'odhcpd', 'dnsmasq'].map((v) => `${v}=${enabledAtBoot(v) ? 'on' : 'off'}`).join(' ');
+const bootState = () =>
+  ['firewall', 'odhcpd', 'dnsmasq'].map((v) => `${v}=${enabledAtBoot(v) ? 'on' : 'off'}`).join(' ');
 const sessions = () => sh(AP, 'ls /var/run/rpcd 2>/dev/null | grep "^uci-" || true').trim().split('\n').filter(Boolean);
 
 async function unkeptSwitch(page: Page, label: string): Promise<void> {
@@ -110,13 +131,21 @@ async function unkeptSwitch(page: Page, label: string): Promise<void> {
   console.log(`OPMODE-MON-RB ${label}: boot ${boot0}`);
   await signIn(page, AP);
   await openRoute(page, 'operation-mode');
-  await main(page).getByRole('button', { name: /^Gateway/ }).click();
+  await main(page)
+    .getByRole('button', { name: /^Gateway/ })
+    .click();
   await expect(main(page).getByRole('heading', { name: 'Gateway Mode' })).toBeVisible({ timeout: 30_000 });
   const ip = main(page).locator('.panel').filter({ hasText: 'Gateway Mode' }).locator('input').first();
   await expect(ip, 'restores R2 at its own address').toHaveValue(AP);
   const seen: string[] = [];
   const tick = setInterval(() => {
-    void page.locator('.toast, [role="dialog"]').allInnerTexts().then((t) => { for (const x of t.map((y) => y.replace(/\s+/g, ' ').trim())) if (x && !seen.includes(x)) seen.push(x); }).catch(() => {});
+    void page
+      .locator('.toast, [role="dialog"]')
+      .allInnerTexts()
+      .then((t) => {
+        for (const x of t.map((y) => y.replace(/\s+/g, ' ').trim())) if (x && !seen.includes(x)) seen.push(x);
+      })
+      .catch(() => {});
   }, 500);
   await main(page).getByRole('button', { name: 'Switch to Gateway Mode' }).click();
   const dlg = page.getByRole('dialog', { name: 'Keep these changes?' });
@@ -136,11 +165,20 @@ async function unkeptSwitch(page: Page, label: string): Promise<void> {
   expect(uciChanges(AP), 'nothing staged').toBe('');
   expect(bootState(), `${label}: boot state of the services as before`).toBe(boot0);
   expect(uciGet(AP, 'flux.mesh.mode'), 'still Monitored').toBe('monitor');
-  const online = await waitFor(() => /"ip":\s*"192\.168\.1\.2"[^}]*"online":\s*true/.test(sh(GW, `ubus call flux.mesh nodes '{"refresh":true}' | tr -d '\n\t'`)), 60_000, 5000);
+  const online = await waitFor(
+    () =>
+      /"ip":\s*"192\.168\.1\.2"[^}]*"online":\s*true/.test(
+        sh(GW, `ubus call flux.mesh nodes '{"refresh":true}' | tr -d '\n\t'`)
+      ),
+    60_000,
+    5000
+  );
   expect(online, 'the Gateway sees R2 online').toBe(true);
 }
 
-test('@mutate @monopmode OPMODE-MON-RB Switch to Gateway Mode applied, never kept: rolls back byte-exact (lab state, then services off at boot)', async ({ page }) => {
+test('@mutate @monopmode OPMODE-MON-RB Switch to Gateway Mode applied, never kept: rolls back byte-exact (lab state, then services off at boot)', async ({
+  page
+}) => {
   test.setTimeout(900_000);
   await unkeptSwitch(page, 'lab');
   const off = ['firewall', 'odhcpd'].filter((v) => enabledAtBoot(v));
@@ -151,4 +189,8 @@ test('@mutate @monopmode OPMODE-MON-RB Switch to Gateway Mode applied, never kep
     for (const v of off) trySh(AP, `/etc/init.d/${v} enable`);
   }
   expect(bootState(), 'lab boot state back').toBe('firewall=on odhcpd=on dnsmasq=on');
+  proof('OPMODE-MON-RB', 'the switch really reaches the router while the countdown runs', 'Monitored AP');
+  proof('OPMODE-MON-RB', 'not kept: every setting as before, the page says so', 'Monitored AP');
+  proof('OPMODE-MON-RB', 'with firewall and DHCPv6 service off at boot they stay off', 'Monitored AP');
+  proof('OPMODE-MON-RB', 'still monitored, the Gateway sees it online', 'Monitored AP');
 });

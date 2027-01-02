@@ -19,6 +19,7 @@ import { session, reloginRequired, signInNotice, routerReachable, stagedCount, e
 import { errorText, errorName } from './errors';
 import { hasControlChar } from './validate';
 import { toast } from './toast';
+import { SECRET_UCI_OPTIONS, hideSecrets, isSecretConfig, maskSecretChanges } from './secretOptions';
 
 const SESSION_KEY = 'flux-session';
 /** Set while this tab uses a session that arrived in the URL and the router has not vouched for it yet. */
@@ -202,7 +203,7 @@ const IDEMPOTENT_OBJECTS = new Set([
 
 /** Reads that can be repeated or shared between callers without changing anything on the router. */
 export function isIdempotentRead(object: string, method: string): boolean {
-  if (object === 'uci' && (method === 'get' || method === 'state' || method === 'changes')) return true;
+  if ((object === 'uci' || object === 'flux.config') && (method === 'get' || method === 'state' || method === 'changes')) return true;
   if (object === 'file' && (method === 'read' || method === 'stat' || method === 'list')) return true;
   if (object === 'luci' && method.startsWith('get')) return true;
   if (object.startsWith('hostapd.') && method === 'get_clients') return true;
@@ -325,26 +326,28 @@ export type BatchResult<T = unknown> =
  */
 export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS): Promise<BatchResult[]> {
   if (!reqs.length) return [];
+  const mapped = reqs.map(rewriteSecretBatchReq);
   if (MOCK_ENABLED) {
-    const delay = Math.max(0, ...reqs.map((r) => activeMockFault(r.object, r.method)?.delayMs ?? 0));
+    const delay = Math.max(0, ...mapped.map((m) => activeMockFault(m.req.object, m.req.method)?.delayMs ?? 0));
     await new Promise((r) => setTimeout(r, 80 + delay));
-    return reqs.map((r) => {
+    return mapped.map((m) => {
       try {
-        return { ok: true, data: learnPrivate(mockCall(r.object, r.method, r.params ?? {})) };
+        const data = learnPrivate(mockCall(m.req.object, m.req.method, m.req.params ?? {}));
+        return { ok: true, data: m.redacted ? unwrapFluxConfig(data) : data };
       } catch (e) {
         return { ok: false, error: e instanceof UbusError ? e : new UbusError(errorCode(e) ?? -1, errorText(e, String(e))) };
       }
     });
   }
 
-  if (reqs.every((r) => waitsForSignIn(r.object))) return reqs.map(() => ({ ok: false, error: sessionExpiredError() }));
+  if (mapped.every((m) => waitsForSignIn(m.req.object))) return reqs.map(() => ({ ok: false, error: sessionExpiredError() }));
 
-  const ids = reqs.map(() => rpcId++);
-  const payload = reqs.map((r, i) => ({
+  const ids = mapped.map(() => rpcId++);
+  const payload = mapped.map((m, i) => ({
     jsonrpc: '2.0',
     id: ids[i],
     method: 'call',
-    params: [sessionId, r.object, r.method, r.params ?? {}]
+    params: [sessionId, m.req.object, m.req.method, m.req.params ?? {}]
   }));
 
   const raw = (await fetchJson(payload, timeoutMs)) as RpcEnvelope | RpcEnvelope[];
@@ -355,20 +358,21 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
     return reqs.map(() => ({ ok: false, error: e }));
   }
   const out: BatchResult[] = [];
-  for (let i = 0; i < reqs.length; i++) { // ids and reqs have equal length; i < reqs.length
+  for (let i = 0; i < mapped.length; i++) { // ids and mapped have equal length; i < mapped.length
     const item = matchBatchReply(arr, ids[i]!, i);
     if (item === undefined) {
       out.push({ ok: false, error: new UbusError(-1, 'No reply from the router for this request') });
       continue;
     }
     try {
-      out.push({ ok: true, data: unwrapRpcReply(item) });
+      const data = unwrapRpcReply(item);
+      out.push({ ok: true, data: mapped[i]!.redacted ? unwrapFluxConfig(data) : data });
     } catch (err) {
-      const uerr = err instanceof UbusError ? await denied(err, reqs[i]!.object) : new UbusError(-1, String(err));
+      const uerr = err instanceof UbusError ? await denied(err, mapped[i]!.req.object) : new UbusError(-1, String(err));
       out.push({ ok: false, error: uerr });
     }
   }
-  return out;
+  return askOldRouterAgain(mapped, out, call);
 }
 
 /**
@@ -451,7 +455,7 @@ export interface LoginResult {
 }
 
 let volatileCreds: { username: string; password: string } | null = null;
-const logoutHooks: (() => void)[] = [];
+const logoutHooks: (() => void | Promise<unknown>)[] = [];
 
 /** Volatile JS-memory-only login credentials (never persisted to storage or flash) for Option A multi-AP auto-auth. */
 export function getVolatileAuthCreds(): { username: string; password: string } | null {
@@ -463,25 +467,38 @@ export function setVolatileGatewayPassword(password: string): void {
 }
 
 /** A sign-in only to test a password: it uses no session of ours and the router drops it after 10 s. */
+const PROBE_LOGIN_S = 10;
 const probeLoginParams = (username: string, password: string) =>
-  [NULL_SESSION, 'session', 'login', { username, password, timeout: 10 }];
+  [NULL_SESSION, 'session', 'login', { username, password, timeout: PROBE_LOGIN_S }];
 
-/** Did that sign-in work? A refusal is false; any other failure throws, because it says nothing about the password. */
-function probeLoginAccepted(reply: unknown): boolean {
+/**
+ * Did that sign-in work? null = refused; any other failure throws. `own`: the session was made by this question and may
+ * be ended. While a change waits for Keep, rpcd answers every sign-in with the session that holds its rollback timer
+ * (VERIFIED 25.12.7): ours or the one of another tab. Its time is then not the 10 seconds asked for (HW-192, HW-201).
+ */
+function probeLogin(reply: unknown, current: string): { sid: string; own: boolean } | null {
   try {
-    return Boolean((unwrapRpcReply(reply) as LoginResult | undefined)?.ubus_rpc_session);
+    const r = unwrapRpcReply(reply) as (LoginResult & { timeout?: unknown }) | undefined;
+    const sid = r?.ubus_rpc_session;
+    if (typeof sid !== 'string' || !sid) return null;
+    return { sid, own: sid !== current && (r?.timeout === undefined || r.timeout === PROBE_LOGIN_S) };
   } catch (e) {
-    if (errorCode(e) === 6 || errorCode(e) === -32002) return false;
+    if (errorCode(e) === 6 || errorCode(e) === -32002) return null;
     throw e;
   }
 }
 
-/** Does this router accept the password? Leaves the current session alone. Throws when it cannot be asked. */
+/** Does this router accept the password? Ends only the session made by asking. Throws when it cannot be asked. */
 async function checkPassword(username: string, password: string): Promise<boolean> {
   if (MOCK_ENABLED) return true;
-  return probeLoginAccepted(
-    await fetchJson({ jsonrpc: '2.0', id: rpcId++, method: 'call', params: probeLoginParams(username, password) })
+  const probe = probeLogin(
+    await fetchJson({ jsonrpc: '2.0', id: rpcId++, method: 'call', params: probeLoginParams(username, password) }),
+    sessionId
   );
+  if (probe?.own) {
+    await fetchJson({ jsonrpc: '2.0', id: rpcId++, method: 'call', params: [probe.sid, 'session', 'destroy', {}] }).catch(() => {});
+  }
+  return probe !== null;
 }
 
 /**
@@ -502,7 +519,7 @@ export async function confirmAdminPassword(password: string, allowEmpty = false)
   return ok;
 }
 
-export function registerLogoutHook(fn: () => void): void {
+export function registerLogoutHook(fn: () => void | Promise<unknown>): void {
   if (!logoutHooks.includes(fn)) logoutHooks.push(fn);
 }
 
@@ -529,8 +546,16 @@ export async function login(username: string, password: string): Promise<LoginRe
 export async function logout(): Promise<void> {
   hadActiveSession = false;
   volatileCreds = null;
+  const pending: Promise<unknown>[] = [];
   for (const fn of logoutHooks) {
-    try { fn(); } catch { /* ignore */ }
+    try {
+      const r = fn();
+      if (r && typeof r.then === 'function') pending.push(r.catch(() => {}));
+    } catch { /* ignore */ }
+  }
+  if (pending.length) {
+    // Wait briefly so relayed beacon session.destroy calls finish before our Gateway session ends (HW-193).
+    await Promise.race([Promise.allSettled(pending), new Promise<void>((r) => setTimeout(r, 2500))]);
   }
   reloginRequired.set(false);
   rebootingState.set({ active: false, startedAt: 0, reason: '' });
@@ -547,11 +572,114 @@ export async function logout(): Promise<void> {
 
 // ---- Convenience wrappers over UCI (used across screens) -------------------
 
-export function uciGet(config: string, section?: string, option?: string) {
-  const args: Record<string, unknown> = { config };
-  if (section) args.section = section;
-  if (option) args.option = option;
-  return call<Record<string, unknown>>('uci', 'get', args);
+type RawCall = (object: string, method: string, params: Record<string, unknown>) => Promise<unknown>;
+type ChangesReply = { changes?: Record<string, unknown[][]> };
+
+/** rpcd answers `changes` for one config with a bare list (VERIFIED 25.12.7): give it the same shape as the others. */
+function byConfig(reply: unknown, config: string): ChangesReply {
+  const changes = (reply as { changes?: unknown } | null | undefined)?.changes;
+  if (!Array.isArray(changes)) return (reply ?? {}) as ChangesReply;
+  const rows = changes.filter((e): e is unknown[] => Array.isArray(e));
+  return { changes: rows.length ? { [config]: isSecretConfig(config) ? maskSecretChanges(config, rows) : rows } : {} };
+}
+
+/** uhttpd: no such ubus object. An access point can still run a Flux from before the `flux.config` helper. */
+const OBJECT_NOT_FOUND = -32000;
+
+// network and ddns are read through flux.config, which leaves out keys and passwords: they never cross /ubus (VPN-05).
+function rewriteSecretBatchReq(r: BatchReq): { req: BatchReq; redacted: boolean } {
+  const redacted = r.object === 'uci' && (r.method === 'get' || r.method === 'changes') && isSecretConfig(r.params?.config);
+  return { req: redacted ? { ...r, object: 'flux.config' } : r, redacted };
+}
+
+/** Batched reads a router without flux.config could not answer: asked again one by one, the way it knows. */
+async function askOldRouterAgain(
+  asked: { req: BatchReq; redacted: boolean }[],
+  results: BatchResult[],
+  rawCall: RawCall
+): Promise<BatchResult[]> {
+  return Promise.all(
+    results.map(async (r, i): Promise<BatchResult> => {
+      const m = asked[i];
+      if (r.ok || r.error.code !== OBJECT_NOT_FOUND || !m?.redacted) return r;
+      const args = m.req.params as { config: string; section?: string; option?: string };
+      try {
+        return { ok: true, data: await (m.req.method === 'get' ? readUci(rawCall, args) : readUciChanges(rawCall, args.config)) };
+      } catch (e) {
+        return { ok: false, error: e instanceof UbusError ? e : new UbusError(-1, errorText(e, String(e))) };
+      }
+    })
+  );
+}
+
+/** A refusal of flux.config arrives as a normal answer: make it the error `uci` would have given. */
+function unwrapFluxConfig(data: unknown): unknown {
+  const r = data as { ok?: unknown; error?: unknown } | null | undefined;
+  if (r && typeof r === 'object' && r.ok === false) {
+    if (r.error === 'not_found') throw new UbusError(4, 'Not found');
+    if (r.error === 'forbidden') throw new UbusError(6, 'Permission denied');
+    throw new UbusError(-1, tr('ubus.settingsNotRead', 'The router could not read these settings. Try again.'));
+  }
+  return data;
+}
+
+/** `uci get` on any router; the values of secret options are never in the answer, only their names (`hasHiddenOption`). */
+export async function readUci(rawCall: RawCall, args: { config: string; section?: string; option?: string }): Promise<unknown> {
+  const { config, option } = args;
+  if (!isSecretConfig(config)) return rawCall('uci', 'get', args);
+  let answer: unknown;
+  try {
+    answer = await rawCall('flux.config', 'get', args);
+  } catch (e) {
+    if (errorCode(e) !== OBJECT_NOT_FOUND) throw e;
+    if (option && SECRET_UCI_OPTIONS[config]?.includes(option)) throw new UbusError(6, 'Permission denied');
+    const raw = (await rawCall('uci', 'get', args)) as { values?: Record<string, unknown> } | undefined;
+    const values = raw?.values;
+    if (!values || typeof values !== 'object') return raw;
+    if (args.section) return { ...raw, values: hideSecrets(config, values) };
+    return {
+      ...raw,
+      values: Object.fromEntries(
+        Object.entries(values).map(([id, s]) => [id, s && typeof s === 'object' ? hideSecrets(config, s as Record<string, unknown>) : s])
+      )
+    };
+  }
+  return unwrapFluxConfig(answer);
+}
+
+/**
+ * `uci changes` on any router, secret values masked. Without LuCI a session may not read network and ddns directly, so
+ * `uci` alone would leave their staged edits out; the two answers together are complete.
+ */
+async function readUciChanges(rawCall: RawCall, config?: string): Promise<ChangesReply> {
+  if (config && !isSecretConfig(config)) return byConfig(await rawCall('uci', 'changes', { config }), config);
+  const params = config ? { config } : {};
+  const secret = async (): Promise<ChangesReply> => {
+    try {
+      return unwrapFluxConfig(await rawCall('flux.config', 'changes', params)) as ChangesReply;
+    } catch (e) {
+      const code = errorCode(e);
+      if (code === OBJECT_NOT_FOUND) return config ? byConfig(await rawCall('uci', 'changes', params), config) : {};
+      // A read-only account may not ask, and has nothing staged. Any other failure must not read as "nothing waits".
+      if (!config && (code === 6 || code === -32002)) return {};
+      throw e;
+    }
+  };
+  if (config) return secret();
+  const [plain, hidden] = await Promise.all([rawCall('uci', 'changes', {}) as Promise<ChangesReply>, secret()]);
+  const changes = { ...(plain?.changes ?? {}) };
+  for (const cfg of Object.keys(changes)) if (isSecretConfig(cfg)) changes[cfg] = maskSecretChanges(cfg, changes[cfg] ?? []);
+  return { changes: { ...changes, ...(hidden?.changes ?? {}) } };
+}
+
+const uciArgs = (config: string, section?: string, option?: string) => ({
+  config,
+  ...(section ? { section } : {}),
+  ...(option ? { option } : {})
+});
+
+export async function uciGet(config: string, section?: string, option?: string) {
+  return (await readUci(call, uciArgs(config, section, option))) as Record<string, unknown>;
 }
 
 const staged = new Set<string>();
@@ -860,8 +988,29 @@ async function checkedWrite<T>(section: string | undefined, values: Record<strin
   assertUciValues(section, values);
   return write();
 }
+/**
+ * `uci set` with an empty list is refused as a whole with "Invalid argument" (VERIFIED 25.12.7). UCI has no empty
+ * lists: "none" is an option that is not there, so those are deleted after the rest was written.
+ */
+async function setValues(
+  values: Record<string, unknown>,
+  set: (values: Record<string, unknown>) => Promise<unknown>,
+  unset: (option: string) => Promise<unknown>
+): Promise<unknown> {
+  const empty = Object.keys(values).filter((k) => Array.isArray(values[k]) && !values[k].length);
+  if (!empty.length) return set(values);
+  const rest = Object.fromEntries(Object.entries(values).filter(([k]) => !empty.includes(k)));
+  const reply = Object.keys(rest).length ? await set(rest) : undefined;
+  for (const option of empty) await unset(option);
+  return reply;
+}
+
 export function uciSet(config: string, section: string, values: Record<string, unknown>) {
-  return stage(config, () => checkedWrite(section, values, () => call('uci', 'set', { config, section, values })));
+  return setValues(
+    values,
+    (v) => stage(config, () => checkedWrite(section, v, () => call('uci', 'set', { config, section, values: v }))),
+    (option) => uciDelete(config, section, option)
+  );
 }
 export function uciAdd(config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) {
   return stage(config, () => checkedWrite(name, values, () =>
@@ -880,8 +1029,8 @@ export function uciRename(config: string, section: string, name: string) {
 export function uciOrder(config: string, sections: string[]) {
   return stage(config, () => call('uci', 'order', { config, sections }));
 }
-export function uciChanges(config?: string) {
-  return call<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', config ? { config } : {});
+export function uciChanges(config?: string): Promise<ChangesReply> {
+  return readUciChanges(call, config);
 }
 export async function uciRevert(config?: string) {
   if (config) {
@@ -1196,12 +1345,13 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
 
   async function rBatch(reqs: BatchReq[], timeoutMs = 10_000): Promise<BatchResult[]> {
     if (!reqs.length) return [];
-    const ids = reqs.map(() => remoteRpcId++);
-    const payload = reqs.map((r, i) => ({
+    const mapped = reqs.map(rewriteSecretBatchReq);
+    const ids = mapped.map(() => remoteRpcId++);
+    const payload = mapped.map((m, i) => ({
       jsonrpc: '2.0',
       id: ids[i],
       method: 'call',
-      params: [remoteSession, r.object, r.method, r.params ?? {}]
+      params: [remoteSession, m.req.object, m.req.method, m.req.params ?? {}]
     }));
     const raw = (await relayRpc(payload, timeoutMs)) as RpcEnvelope | RpcEnvelope[];
     const arr = Array.isArray(raw) ? raw : [raw];
@@ -1210,20 +1360,21 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       return reqs.map(() => ({ ok: false, error: e }));
     }
     let wasDenied = false;
-    const results = reqs.map((req, i): BatchResult => { // ids and reqs have equal length
+    const results = mapped.map((m, i): BatchResult => { // ids and mapped have equal length
       const item = matchBatchReply(arr, ids[i]!, i);
       if (item === undefined) return { ok: false, error: new UbusError(-1, 'No reply from the router for this request') };
       try {
-        return { ok: true, data: unwrapRpcReply(item) };
+        const data = unwrapRpcReply(item);
+        return { ok: true, data: m.redacted ? unwrapFluxConfig(data) : data };
       } catch (e) {
         const uerr = e instanceof UbusError ? e : new UbusError(-1, errorText(e, String(e)));
-        if ((uerr.code === 6 || uerr.code === -32002) && req.object !== 'session') wasDenied = true;
+        if ((uerr.code === 6 || uerr.code === -32002) && m.req.object !== 'session') wasDenied = true;
         return { ok: false, error: uerr };
       }
     });
     // One denied item is often just a missing permission (older Flux, read-only account): check once.
     if (wasDenied) await remoteSessionValid();
-    return results;
+    return askOldRouterAgain(mapped, results, rCall);
   }
 
   async function rDiscardStaged() {
@@ -1297,18 +1448,24 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       try { await rCall('session', 'destroy', {}, { retries: 0 }); } catch { /* ignore */ }
       finally { remoteSession = NULL_SESSION; remoteReadOnly = false; }
     },
-    checkPassword: async (username: string, password: string) =>
-      probeLoginAccepted(
-        await relayRpc({ jsonrpc: '2.0', id: remoteRpcId++, method: 'call', params: probeLoginParams(username, password) })
-      ),
-    uciGet: (config: string, section?: string, option?: string) => {
-      const args: Record<string, unknown> = { config };
-      if (section) args.section = section;
-      if (option) args.option = option;
-      return rCall<Record<string, unknown>>('uci', 'get', args);
+    checkPassword: async (username: string, password: string) => {
+      const probe = probeLogin(
+        await relayRpc({ jsonrpc: '2.0', id: remoteRpcId++, method: 'call', params: probeLoginParams(username, password) }),
+        remoteSession
+      );
+      if (probe?.own) {
+        await relayRpc({ jsonrpc: '2.0', id: remoteRpcId++, method: 'call', params: [probe.sid, 'session', 'destroy', {}] }).catch(() => {});
+      }
+      return probe !== null;
     },
+    uciGet: async (config: string, section?: string, option?: string) =>
+      (await readUci(rCall, uciArgs(config, section, option))) as Record<string, unknown>,
     uciSet: (config: string, section: string, values: Record<string, unknown>) =>
-      rStage(config, () => checkedWrite(section, values, () => rCall('uci', 'set', { config, section, values }))),
+      setValues(
+        values,
+        (v) => rStage(config, () => checkedWrite(section, v, () => rCall('uci', 'set', { config, section, values: v }))),
+        (option) => rStage(config, () => rCall('uci', 'delete', { config, section, option }), true)
+      ),
     uciAdd: (config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) =>
       rStage(config, () => checkedWrite(name, values, () =>
         rCall<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values }))),
@@ -1318,7 +1475,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       rStage(config, () => rCall('uci', 'rename', { config, section, name })),
     uciOrder: (config: string, sections: string[]) =>
       rStage(config, () => rCall('uci', 'order', { config, sections })),
-    uciChanges: (config?: string) => rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', config ? { config } : {}),
+    uciChanges: (config?: string) => readUciChanges(rCall, config),
     uciRevert: async (config?: string) => {
       if (config) {
         await rCall('uci', 'revert', { config });
@@ -1329,7 +1486,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     },
     uciCommit: (config: string) => rApply(guarded(remoteRollback, () => rCall('uci', 'commit', { config }))),
     uciApply: async () => {
-      const pending = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {}).catch(() => null);
+      const pending = await readUciChanges(rCall).catch(() => null);
       refusePlainApplyOverRisky(pending?.changes);
       await runBeforeApply(client, [...remoteStaged], false);
       const r = await rApply(guarded(remoteRollback, () => rCall('uci', 'apply', { rollback: false })));
@@ -1369,7 +1526,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     },
     findExternalUciChanges: async (targetConfigs?: string[]) => {
       try {
-        const r = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {});
+        const r = await readUciChanges(rCall);
         const all = r?.changes ?? {};
         const external: Record<string, unknown[][]> = {};
         for (const [cfg, ops] of Object.entries(all)) {

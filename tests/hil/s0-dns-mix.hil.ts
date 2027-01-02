@@ -40,13 +40,19 @@ test.beforeEach(() => {
 test.afterEach(() => {
   test.setTimeout(900_000);
   dropClients(AP);
-  dropPackages(packages, ['adblock', 'banip', 'adguardhome'], ['/etc/adblock', '/etc/banip', '/etc/adguardhome']);
+  let dropErr: unknown;
+  try {
+    dropPackages(packages, ['adblock', 'banip', 'adguardhome'], ['/etc/adblock', '/etc/banip', '/etc/adguardhome']);
+  } catch (e) {
+    dropErr = e;
+  }
   restoreConfigs(GW, before);
   sh(
     GW,
     '/etc/init.d/network reload; wifi reload; /etc/init.d/firewall restart >/dev/null 2>&1; /etc/init.d/dnsmasq restart; sleep 3; true',
     60_000
   );
+  if (dropErr) throw dropErr;
   expect(changedConfigs(before, configSnapshot(GW))).toEqual([]);
   expect(askDns(AD), 'names resolve as before').toBe('address');
 });

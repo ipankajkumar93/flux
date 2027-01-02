@@ -212,6 +212,8 @@ export async function configureBeaconTimeAndCountry(opts: {
   country?: string;
   applyTimezone: boolean;
   applyCountry: boolean;
+  /** True when updating the Gateway itself: do not prepend its own IP as its upstream NTP server (CFG-01). */
+  isGateway?: boolean;
 }, client: UbusClient = defaultUbusClient): Promise<void> {
   const ch = await callChecked(UciChanges, 'uci', 'changes', {}, { retries: 0 }, client).catch(() => ({ changes: {} as Record<string, unknown[]> }));
   for (const cfg of ['system', 'wireless']) {
@@ -226,8 +228,10 @@ export async function configureBeaconTimeAndCountry(opts: {
   const sysSec = Object.entries(sysVals).find(([, s]) => s['.type'] === 'system')?.[0] || '@system[0]';
   const ntpSec = sysVals.ntp ? 'ntp' : (Object.entries(sysVals).find(([, s]) => s['.type'] === 'timeserver')?.[0] || 'ntp');
   const existingServers: string[] = Array.isArray(sysVals?.[ntpSec]?.server) ? (sysVals[ntpSec]!.server as unknown[]).map(String) : [];
-  const nextServers = [opts.gatewayIp, ...existingServers.filter((s) => s !== opts.gatewayIp)].filter(Boolean);
-  if (nextServers.length <= 1) {
+  const nextServers = opts.isGateway
+    ? existingServers.filter((s) => s && s !== opts.gatewayIp)
+    : [opts.gatewayIp, ...existingServers.filter((s) => s !== opts.gatewayIp)].filter(Boolean);
+  if (nextServers.length === 0 || (!opts.isGateway && nextServers.length <= 1)) {
     nextServers.push('0.openwrt.pool.ntp.org', '1.openwrt.pool.ntp.org');
   }
   // Read everything first so a failed read leaves nothing staged.

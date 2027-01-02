@@ -17,7 +17,7 @@ import { dropPackages, packageState, type PackageState } from './lib/packages';
 import { proof } from './lib/proof';
 import { putBoth, takeBoth, type Both } from './lib/both';
 import { endOldClock, setClock, startOldClock } from './lib/routerClock';
-import { changedConfigs, configSnapshot, sh, trySh, uciChanges, uciGet, waitFor } from './lib/router';
+import { changedConfigs, configSnapshot, sh, shIn, trySh, uciChanges, uciGet, waitFor } from './lib/router';
 import { pressAnyway } from './lib/tamper';
 import { keepChanges, openRoute, pickTab, signIn } from './lib/ui';
 import { WG_PKG, wgInstall } from './lib/wgPeer';
@@ -53,6 +53,11 @@ test.afterEach(async () => {
   dropClients(PEER);
   dropPackages(pkgsPeer, [WG_PKG]);
   putBoth(before);
+  // Restore /etc/crontabs/root if a failed PAR-03 run left # flux-tzwatch behind.
+  if (trySh(DUT, 'cat /etc/crontabs/root') !== cron0) {
+    shIn(DUT, 'cat > /etc/crontabs/root', cron0 + (cron0.endsWith('\n') || !cron0 ? '' : '\n'));
+    trySh(DUT, '/etc/init.d/cron restart');
+  }
   expect(await waitFor(() => sh(DUT, 'cat /etc/crontabs/root') === cron0, 10_000), 'crontab as before').toBe(true);
 });
 
@@ -382,6 +387,9 @@ test('@mutate @parlab PAR-04 Ways around a pause: IPv6, an open VPN, a new MAC a
   await main(page).getByRole('button', { name: 'Create guest network' }).click();
   await keepChanges(page, 120_000);
   await wgInstall(PEER, false);
+  // Wait for the Gateway main 2.4 GHz AP beacon to come back after guest Wi-Fi creation reloads wireless (PAR-04).
+  const mainSsid = sh(DUT, "uci -q show wireless | sed -n \"s/^wireless\\.\\([^.]*\\)\\.ssid='\\(.*\\)'/\\1 \\2/p\" | head -1 | cut -d' ' -f2-");
+  if (mainSsid) await waitFor(() => apBssidOf(DUT, mainSsid) !== '', 60_000, 2000);
   dev = await joinLan();
   const sent = v6Out(dev);
   expect(sent(), 'IPv6 packets leave before the pause').toBeGreaterThan(0);
@@ -587,6 +595,7 @@ test('@mutate @parlab BW6 A download limit and its live rules: each address of t
   dev = await joinLan();
   reserve(dev);
   const sent = v6Out(dev);
+  expect(sent(), 'the device uses IPv6 before the limit').toBeGreaterThan(0);
   await signIn(page, DUT);
   await pick(page, dev.ip);
   await flip(page, 'Enable bandwidth limit', true);

@@ -39,7 +39,9 @@ export async function expectRefused(
   for (const value of values) {
     await expect(page.locator('.toast')).toHaveCount(0, { timeout: 20_000 });
     await act(value);
-    await page.waitForTimeout(2500);
+    // Allow slow router validation round-trips (e.g. dumpWithUplink waits up to 25 s) before assuming no refusal appeared (VPN-03).
+    await page.locator('.toast').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {});
+    await page.waitForTimeout(300);
     const said = (await page.locator('.toast').allInnerTexts()).join(' | ').replace(/\s+/g, ' ');
     const dialog = (await page.getByRole('dialog').allInnerTexts()).join(' | ').replace(/\s+/g, ' ');
     const wrote = changedConfigs(before, configSnapshot(DUT));

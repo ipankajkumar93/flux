@@ -148,6 +148,22 @@ test('the Wi-Fi uplink recovery is packaged, survives an upgrade and starts only
   assert.match(read(`openwrt/files/${files[0]}`), /"\$ACTION" = "ifdown"/);
 });
 
+test('the internet route comes back after a full-tunnel VPN: packaged, kept by an upgrade, never over another route', () => {
+  const files = ['etc/hotplug.d/iface/97-flux-route', 'usr/libexec/flux/default-route.uc'];
+  for (const f of files) {
+    assert.ok(read('openwrt/Makefile').includes(`./files/${f} $(1)/${f}`), f);
+    assert.ok(read('scripts/hil/deploy.sh').includes(`openwrt/files/${f} /${f} 755`), f);
+  }
+  assert.match(read('openwrt/files/lib/upgrade/flux.sh'), /iface\/97-flux-route/);
+  assert.match(read(`openwrt/files/${files[0]}`), /"\$ACTION" = "ifdown"/);
+  const uc = read(`openwrt/files/${files[1]}`);
+  assert.match(uc, /'route', 'add', 'default'/);
+  assert.doesNotMatch(uc, /'replace'/, 'a route that is there is never taken over');
+  // No test may bring the line up by hand and so hide that the route was lost.
+  for (const t of ['s0-vpn-client', 's0-pbr-ways'])
+    assert.doesNotMatch(read(`tests/hil/${t}.hil.ts`), /'ifup wwan'/, t);
+});
+
 test('fw-rules.uc uses 2-arg index() safe for OpenWrt ucode (no infinite loop on quoted values)', () => {
   const uc = read('openwrt/files/usr/libexec/flux/fw-rules.uc');
   assert.doesNotMatch(uc, /index\(\s*line\s*,\s*"'"\s*,/, 'ucode index() has no fromIndex 3rd argument');

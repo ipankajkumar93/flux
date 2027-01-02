@@ -39,10 +39,8 @@
     </div>
     <div class="panel-b">
       <div class="u-flex u-gap-10 u-flex-wrap u-mb-10">
-        {#if leds.length}
-          <button class="btn" onclick={() => onToggleLeds(false)} disabled={busy}>{tr('adminLedsSchedule.turnAllLedsOff', 'Turn all LEDs off')}</button>
-          <button class="btn" onclick={() => onToggleLeds(true)} disabled={busy}>{tr('adminLedsSchedule.turnLedsOn', 'Turn LEDs on')}</button>
-        {/if}
+        <button class="btn" onclick={() => onToggleLeds(false)} disabled={busy}>{tr('adminLedsSchedule.turnAllLedsOff', 'Turn all LEDs off')}</button>
+        <button class="btn" onclick={() => onToggleLeds(true)} disabled={busy}>{tr('adminLedsSchedule.turnLedsOn', 'Turn LEDs on')}</button>
         <button class="btn sm" type="button" onclick={() => go('system-admin', 'led-config')}>{tr('adminLedsSchedule.openLedConfig', 'Open LED Config ›')}</button>
       </div>
       {#if leds.length}

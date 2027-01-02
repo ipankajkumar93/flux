@@ -104,7 +104,9 @@ export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
       // seen on hardware: 192.168.0.x was wrongly reported as CGNAT). The fixes differ.
       if (isPrivateIp(wan.ipv4)) {
         const pub = allowLookup ? await getPublicIp() : cachedPublicIp();
-        if (pub && !isPrivateIp(pub)) {
+        const confirmed = pub && !isPrivateIp(pub);
+        const likelyDoubleNat = !isCgnatIp(wan.ipv4) && Boolean(wan.gateway);
+        if (confirmed || likelyDoubleNat) {
           out.push(
             isCgnatIp(wan.ipv4)
               ? {
@@ -117,7 +119,9 @@ export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
                   id: 'double-nat',
                   title: 'This router is behind another router (double NAT).',
                   severity: 'warn',
-                  detail: `WAN address ${wan.ipv4} comes from ${wan.gateway || 'another router or modem'}; the internet sees ${pub}. For port forwarding or inbound VPN, forward the ports on that device too, or put it in bridge / IP-passthrough mode.`
+                  detail: confirmed
+                    ? `WAN address ${wan.ipv4} comes from ${wan.gateway || 'another router or modem'}; the internet sees ${pub}. For port forwarding or inbound VPN, forward the ports on that device too, or put it in bridge / IP-passthrough mode.`
+                    : `WAN address ${wan.ipv4} comes from ${wan.gateway || 'another router or modem'}. For port forwarding or inbound VPN, forward the ports on that device too, or put it in bridge / IP-passthrough mode.`
                 }
           );
         }

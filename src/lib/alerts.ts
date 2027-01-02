@@ -227,30 +227,68 @@ export async function saveAlerts(
   return { ...channels, ntfyOn, tgOn };
 }
 
-export type AlertTestResult = { ok: boolean; ntfy: string; telegram: string; error?: string };
+export type AlertTestResult = {
+  ok: boolean;
+  ntfy: string;
+  telegram: string;
+  ntfyStatus?: number;
+  telegramStatus?: number;
+  error?: string;
+};
 
 export async function sendTestAlert(): Promise<AlertTestResult> {
-  const r = await call<{ ok?: boolean; ntfy?: string; telegram?: string; error?: string }>('flux.alerts', 'test', {});
+  const r = await call<{
+    ok?: boolean;
+    ntfy?: string;
+    telegram?: string;
+    ntfy_status?: number;
+    telegram_status?: number;
+    error?: string;
+  }>('flux.alerts', 'test', {});
   return {
     ok: !!r?.ok,
     ntfy: r?.ntfy ?? 'off',
     telegram: r?.telegram ?? 'off',
+    ...(typeof r?.ntfy_status === 'number' ? { ntfyStatus: r.ntfy_status } : {}),
+    ...(typeof r?.telegram_status === 'number' ? { telegramStatus: r.telegram_status } : {}),
     ...(r?.error ? { error: r.error } : {})
   };
 }
 
-/** One line for the toast: which channels got the test. */
+function failedChannelReason(channel: 'ntfy' | 'telegram', status: number | undefined): string {
+  const name = channel === 'ntfy' ? 'ntfy' : 'Telegram';
+  if (status === 401 || status === 403)
+    return tr('alerts.testRefused', '{name} refused the request (HTTP {code}): check the access token or permissions.', {
+      name,
+      code: status
+    });
+  if (typeof status === 'number' && status >= 400)
+    return tr('alerts.testHttpError', '{name} returned HTTP {code}.', { name, code: status });
+  return '';
+}
+
+/** One line for the toast: which channels got the test, and why a server refused it. */
 export function testResultText(r: AlertTestResult): string {
   if (r.error === 'not_configured') return alertErrorText(r.error);
   const name = (c: string) => (c === 'ntfy' ? 'ntfy' : 'Telegram');
+  const statusOf = (c: 'ntfy' | 'telegram') => (c === 'ntfy' ? r.ntfyStatus : r.telegramStatus);
   const ok = (['ntfy', 'telegram'] as const).filter((c) => r[c] === 'ok').map(name);
-  const bad = (['ntfy', 'telegram'] as const).filter((c) => r[c] === 'failed').map(name);
+  const bad = (['ntfy', 'telegram'] as const).filter((c) => r[c] === 'failed');
   if (!bad.length) return tr('alerts.testSentTo', 'Test alert sent to {list}.', { list: ok.join(', ') });
-  if (!ok.length)
-    return tr(
-      'alerts.testFailedTo',
-      'Could not reach {list}. Check the settings and the router’s internet connection.',
-      { list: bad.join(', ') }
+  const detailed = bad.map((c) => failedChannelReason(c, statusOf(c))).filter(Boolean);
+  const unreachable = bad.filter((c) => !failedChannelReason(c, statusOf(c))).map(name);
+  const parts: string[] = [...detailed];
+  if (unreachable.length) {
+    parts.push(
+      ok.length
+        ? tr('alerts.testCouldNotReach', 'could not reach {list}', { list: unreachable.join(', ') })
+        : tr(
+            'alerts.testFailedTo',
+            'Could not reach {list}. Check the settings and the router’s internet connection.',
+            { list: unreachable.join(', ') }
+          )
     );
-  return tr('alerts.testMixed', 'Sent to {ok}; could not reach {bad}.', { ok: ok.join(', '), bad: bad.join(', ') });
+  }
+  if (!ok.length) return parts.join(' ');
+  return tr('alerts.testSentAndIssues', 'Sent to {ok}; {issues}', { ok: ok.join(', '), issues: parts.join('; ') });
 }

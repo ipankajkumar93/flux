@@ -90,8 +90,8 @@
 ]} />
 
 <style>
-  /* The longest name sets its column, so every state starts at the same place. */
-  .doc-list { display: grid; grid-template-columns: auto fit-content(60%) minmax(0, 1fr) auto; gap: 10px; }
+  /* Message fills all available space; status pill stays aligned on the right before any Open button. */
+  .doc-list { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; }
   .doc-list > :global(*) { grid-column: 1 / -1; }
   .doc-list .doc-row { display: grid; grid-template-columns: subgrid; margin-bottom: 0; align-items: start; }
   .doc-ic.st-ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 28%, var(--line)); }

@@ -158,7 +158,10 @@ if (method == 'test') {
 	// Set up, but switched off: the sender skipped every channel.
 	if (res.ntfy == 'off' && res.telegram == 'off') out({ ok: false, error: 'not_configured' });
 	let sent = res.ntfy == 'ok' || res.telegram == 'ok';
-	out({ ok: sent, ntfy: res.ntfy || 'off', telegram: res.telegram || 'off', error: sent ? null : 'send_failed' });
+	let reply = { ok: sent, ntfy: res.ntfy || 'off', telegram: res.telegram || 'off', error: sent ? null : 'send_failed' };
+	if (type(res.ntfy_status) == 'int') reply.ntfy_status = res.ntfy_status;
+	if (type(res.telegram_status) == 'int') reply.telegram_status = res.telegram_status;
+	out(reply);
 }
 
 if (method == 'check_mesh') {

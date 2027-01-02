@@ -10,6 +10,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { sh, trySh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute, useGatewayPassword } from './lib/ui';
 import { DUT, PEER, ON_AP, COLUMN, rowId, expectColumn, gwHasAdoptedAp } from './lib/dut';
+import { proof } from './lib/proof';
 
 /** "Copies on other routers" is a row that opens; leave it open when it already is. */
 async function openPeerCopies(scope: Locator): Promise<void> {
@@ -67,6 +68,7 @@ test(`@mutate @fb2 ${rowId('FB2a')} keep-list → /etc/sysupgrade.conf + sysupgr
   await expect(page.locator('.toast').filter({ hasText: 'Backup keep-list saved' }).first()).toBeVisible({ timeout: 20_000 });
   expect(sh(DUT, 'cat /etc/sysupgrade.conf').split('\n')).toContain(KEEP);
   expect(sh(DUT, 'sysupgrade -l'), 'the file is now in the backup list').toContain(KEEP);
+  proof(rowId('FB2a'), 'Save keep-list writes the line and sysupgrade lists the file');
 
   await box.fill(conf0);
   await main(page).getByRole('button', { name: 'Save keep-list', exact: true }).click();
@@ -74,6 +76,7 @@ test(`@mutate @fb2 ${rowId('FB2a')} keep-list → /etc/sysupgrade.conf + sysupgr
   expect(await waitFor(() => md5() === md50, 10_000), 'content byte-exact (md5)').toBe(true);
   expect(sh(DUT, 'ls -l /etc/sysupgrade.conf').split(/\s+/)[0], 'mode unchanged').toBe(mode0);
   expect(sh(DUT, 'sysupgrade -l')).not.toContain(KEEP);
+  proof(rowId('FB2a'), 'removed again: the file is byte-identical with the same mode');
 });
 
 test(`@fb2 ${rowId('FB2b')} Check OpenWrt releases shows what the router reads from sysupgrade.openwrt.org`, async ({ page }) => {
@@ -84,6 +87,15 @@ test(`@fb2 ${rowId('FB2b')} Check OpenWrt releases shows what the router reads f
   await openRoute(page, 'firmware-backup');
   await main(page).getByRole('button', { name: 'Check OpenWrt releases', exact: true }).click();
   await expect(main(page).getByRole('link', { name: `${latest} — Firmware Selector ›` })).toBeVisible({ timeout: 30_000 });
+  proof(rowId('FB2b'), 'the release shown is the newest one openwrt.org names');
+  if (!ON_AP) {
+    await page.reload();
+    await page.route('https://sysupgrade.openwrt.org/**', (r) => r.abort());
+    await main(page).getByRole('button', { name: 'Check OpenWrt releases', exact: true }).click();
+    await expect(page.locator('.toast').filter({ hasText: 'Could not reach OpenWrt firmware selector' }).first()).toBeVisible({ timeout: 30_000 });
+    await expect(main(page).getByRole('link', { name: /Firmware Selector/ })).toHaveCount(0);
+    proof('FB2b', 'a failed check says so and shows no version');
+  }
   const running = sh(DUT, '. /etc/openwrt_release; echo $DISTRIB_RELEASE').trim();
   console.log(`FB2b latest=${latest} running=${running}`);
 });
@@ -106,6 +118,11 @@ test('@mutate @fb2 FB2c Exchange with the Adopted AP → R1 snapshot on R2; Show
   await openPeerCopies(main(page));
   await main(page).getByRole('textbox', { name: 'Restore this router from' }).fill(PEER);
   await main(page).getByRole('button', { name: 'Show copies', exact: true }).click();
+  await expect(page.locator('form.asi')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(3000);
+  expect((trySh(PEER, `ls ${SNAP}/peers 2>/dev/null; true`) ?? '').trim(), 'nothing copied yet').toBe(peersR2.trim());
+  await expect(main(page).locator('.sc-list li')).toHaveCount(0);
+  proof('FB2c', 'without a sign-in the page asks for one and nothing is copied');
   expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
   await expect(main(page).getByText('That router holds no copies yet.'), 'R2 holds nothing before').toBeVisible({ timeout: 30_000 });
 
@@ -119,11 +136,14 @@ test('@mutate @fb2 FB2c Exchange with the Adopted AP → R1 snapshot on R2; Show
   const gwMac = sh(DUT, 'cat /sys/class/net/br-lan/address').trim().replace(/:/g, '').toLowerCase();
   const mine = peers.peers?.find((p) => p.from.endsWith(`-${gwMac}`) && (p.id ?? '') >= id);
   expect(mine, `R2 holds R1's latest snapshot, keyed with R1's MAC ${gwMac}`).toBeTruthy();
+  proof('FB2c', "the access point holds the Gateway's latest snapshot after Exchange");
 
   await main(page).getByRole('button', { name: 'Show copies', exact: true }).click();
   await expect(main(page).getByText('That router holds no copies yet.'), 'R2 now lists a copy').toBeHidden({ timeout: 30_000 });
   const listed = await main(page).locator('.sc-sec').filter({ hasText: 'Copies on other routers' }).innerText();
   console.log(`FB2c Show copies (R2): ${listed.replace(/\s+/g, ' ').slice(0, 300)}`);
+  expect(listed).toContain('This router');
+  proof('FB2c', "Show copies lists it as this router's own");
   expect(uciChanges(DUT), 'nothing staged').toBe('');
 
   // Clean up: R1's snapshot via the UI, the copies over ubus on both routers.
@@ -180,9 +200,12 @@ test(`@mutate @fb2 ${rowId('FB2c')} AP: Show copies from the Gateway lists the A
       await openPeerCopies(main(page));
       await main(page).getByRole('textbox', { name: 'Restore this router from' }).fill(PEER);
       await main(page).getByRole('button', { name: 'Show copies', exact: true }).click();
+      await expect(page.locator('form.asi')).toBeVisible({ timeout: 30_000 });
+      proof(rowId('FB2c'), 'without a sign-in the page asks for one');
       await useGatewayPassword(page, 15_000);
       await expect(main(page).getByText('That router holds no copies yet.'), 'honest: nothing held for it').toBeVisible({ timeout: 30_000 });
       expect(uciChanges(DUT), 'nothing staged').toBe('');
+      proof('FB2c-MON', 'the Gateway holds no snapshot of a Monitored AP, and the page says so');
       return;
     }
     await gw.locator('.main').getByRole('button', { name: 'Exchange with access points now', exact: true }).click();
@@ -198,11 +221,14 @@ test(`@mutate @fb2 ${rowId('FB2c')} AP: Show copies from the Gateway lists the A
     await openPeerCopies(main(page));
     await main(page).getByRole('textbox', { name: 'Restore this router from' }).fill(PEER);
     await main(page).getByRole('button', { name: 'Show copies', exact: true }).click();
+    await expect(page.locator('form.asi')).toBeVisible({ timeout: 30_000 });
+    proof(rowId('FB2c'), 'without a sign-in the page asks for one');
     await useGatewayPassword(page, 15_000);
     const sec = main(page).locator('.sc-sec').filter({ hasText: 'Copies on other routers' });
     await expect(sec, 'the copy is listed').not.toContainText('That router holds no copies yet.', { timeout: 30_000 });
     console.log(`FB2c-AP Show copies: ${(await sec.innerText()).replace(/\s+/g, ' ').slice(0, 300)}`);
     await expect(sec, 'HW-52: its own copy is marked as this router').toContainText('This router');
+    proof(rowId('FB2c'), "Show copies from the Gateway lists the access point's own snapshot held there");
     expect(uciChanges(DUT), 'nothing staged').toBe('');
   } finally {
     const now = JSON.parse(sh(PEER, 'ubus call flux.snapshot list_peer')) as { peers?: { from: string }[] };

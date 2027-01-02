@@ -38,7 +38,7 @@ const router = () =>
 const wrote = (r: ReturnType<typeof router>) =>
   r.calls.filter((c) => c.object === 'uci' && ['set', 'add', 'delete', 'apply', 'commit'].includes(c.method)).length;
 const quick = (address: string, allowed: string) =>
-  `[Interface]\nPrivateKey = K\nAddress = ${address}\n[Peer]\nPublicKey = P\nEndpoint = vpn.example:51820\nAllowedIPs = ${allowed}\n`;
+  `[Interface]\nPrivateKey = ${KEY}\nAddress = ${address}\n[Peer]\nPublicKey = ${KEY}\nEndpoint = vpn.example:51820\nAllowedIPs = ${allowed}\n`;
 
 test('HW-69: a server range that is no address or overlaps a network is refused and named', async () => {
   const r = router();

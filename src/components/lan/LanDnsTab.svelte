@@ -132,6 +132,7 @@
       <DnsPresetPicker
         bind:useIsp={dnsUseIsp}
         bind:servers={dnsServersTxt}
+        presetHelp={tr('lanDnsTab.presetHelp', 'Choose who resolves internet domain names for your home. Servers set here override Connection & VLAN.')}
         validate={isDnsmasqServer}
         disabled={$session.readOnly}
       />

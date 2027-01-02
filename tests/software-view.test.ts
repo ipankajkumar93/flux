@@ -134,3 +134,10 @@ test('fleetOutcome: clean node update, failure holds the Gateway (C-55), overrid
   const all = fleetOutcome({ beaconSucceeded: ['Office'], beaconFailed: [], gatewayUpdated: true }, [ap1, gw], false);
   assert.equal(all.successToast, '', 'a Gateway update reloads the page instead');
 });
+
+test('HW-175: FleetUpdateTable mobile card checkboxes have accessible labels matching desktop', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync('src/components/software/FleetUpdateTable.svelte', 'utf8');
+  const matches = src.match(/aria-label=\{`Select \$\{r\.name\} for update`\}/g) ?? [];
+  assert.equal(matches.length, 2, 'both desktop table and mobile card checkboxes must be labelled');
+});

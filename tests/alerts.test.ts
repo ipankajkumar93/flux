@@ -222,8 +222,16 @@ test('messages: per-channel test result, mapped error codes', () => {
   assert.match(testResultText({ ok: true, ntfy: 'ok', telegram: 'off' }), /sent to ntfy/);
   assert.match(testResultText({ ok: true, ntfy: 'ok', telegram: 'failed' }), /could not reach Telegram/);
   assert.match(testResultText({ ok: false, ntfy: 'failed', telegram: 'failed' }), /Could not reach ntfy, Telegram/);
+  assert.match(testResultText({ ok: false, ntfy: 'failed', ntfyStatus: 403, telegram: 'off' }), /ntfy.*refused.*403.*token/i);
+  assert.match(testResultText({ ok: false, ntfy: 'failed', ntfyStatus: 401, telegram: 'off' }), /ntfy.*refused.*401.*token/i);
+  assert.match(testResultText({ ok: false, ntfy: 'failed', ntfyStatus: 500, telegram: 'off' }), /ntfy.*HTTP 500/i);
+  assert.match(testResultText({ ok: true, ntfy: 'failed', ntfyStatus: 403, telegram: 'ok' }), /Sent to Telegram.*ntfy.*refused.*403/i);
   assert.match(testResultText({ ok: false, ntfy: 'off', telegram: 'off', error: 'not_configured' }), /Set up ntfy or Telegram/);
   assert.match(alertErrorText('ntfy_token_needs_https'), /HTTPS/);
+  const notify = readFileSync('openwrt/files/usr/libexec/flux/notify', 'utf8');
+  const rpc = readFileSync('openwrt/files/usr/libexec/rpcd/flux.alerts', 'utf8');
+  assert.match(notify, /ntfy_status/);
+  assert.match(rpc, /ntfy_status/);
 });
 
 test('Alerts tab: own screen, three centred cards, each saves only its part, channels removable', () => {

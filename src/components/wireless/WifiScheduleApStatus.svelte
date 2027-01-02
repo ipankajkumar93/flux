@@ -1,6 +1,8 @@
 <script lang="ts">
   // Whether each Adopted access point has the Gateway's Wi-Fi schedules (U-SCHED-AP).
+  import ApNodeIdentity from '../ApNodeIdentity.svelte';
   import ApSignInNote from '../ApSignInNote.svelte';
+  import { nodeBadge } from '../../lib/fleet';
   import { tr } from '../../lib/i18n';
   import type { MirrorOutcome } from '../../lib/wifiScheduleMesh';
 
@@ -35,23 +37,37 @@
       {tr('wifisched.signInWhy', 'These schedules are not copied there until you sign in.')}
     </ApSignInNote>
     {#if listed.length}
-      <ul class="wsa-list">
-        {#each listed as r (r.ip)}
-          <li class="wsa-row">
-            <span class="wsa-name"><span class="node-badge node-adopt">{r.name}</span></span>
-            <div class="wsa-state">
-              {#if !r.ok}
-                <span class="statechip st-paused">{tr('wifisched.apsNotUpdated', 'Not updated')}</span>
-                <span class="hint wsa-why">{r.error}</span>
-              {:else if r.changed > 0}
-                <span class="statechip st-sched">{tr('wifisched.apsBehind', 'Not up to date')}</span>
-              {:else}
-                <span class="statechip st-ok">{tr('wifisched.apsSynced', 'Up to date')}</span>
-              {/if}
-            </div>
-          </li>
-        {/each}
-      </ul>
+      <div class="ap-tbl-wrap ap-tbl-box wsa-list">
+        <table class="clients ap-tbl">
+          <thead>
+            <tr>
+              <th>{tr('common.router', 'Router')}</th>
+              <th>{tr('common.mode', 'Mode')}</th>
+              <th>{tr('common.status', 'Status')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each listed as r (r.ip)}
+              <tr class="wsa-row">
+                <td><ApNodeIdentity name={r.name} ip={r.ip} /></td>
+                <td><span class={nodeBadge('adopt')}>{tr('common.adoptedAp', 'Adopted AP')}</span></td>
+                <td>
+                  <div class="wsa-state">
+                    {#if !r.ok}
+                      <span class="statechip st-paused">{tr('wifisched.apsNotUpdated', 'Not updated')}</span>
+                      <span class="hint wsa-why">{r.error}</span>
+                    {:else if r.changed > 0}
+                      <span class="statechip st-sched">{tr('wifisched.apsBehind', 'Not up to date')}</span>
+                    {:else}
+                      <span class="statechip st-ok">{tr('wifisched.apsSynced', 'Up to date')}</span>
+                    {/if}
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {/if}
   {/if}
 </section>
@@ -79,19 +95,7 @@
     margin: 0;
   }
   .wsa-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    /* The longest name sets the first column, so every state starts at the same place. */
-    grid-template-columns: fit-content(50%) minmax(0, 1fr);
-    gap: 10px;
-  }
-  .wsa-row {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: center;
+    margin-top: 8px;
   }
   .wsa-state {
     display: flex;
@@ -99,10 +103,6 @@
     align-items: center;
     gap: 6px 10px;
     min-width: 0;
-  }
-  .wsa-name {
-    min-width: 0;
-    max-width: 100%;
   }
   .wsa-why {
     font-size: 12.5px;

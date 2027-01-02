@@ -69,7 +69,11 @@ test('C-36 saveWireless keeps a channel committed meanwhile when the user did no
     await saveWireless({ ...radio, txpower: '10' }, radio);
     assert.equal(r.uci.wireless.radio0.channel, '149');
     assert.equal(r.uci.wireless.radio0.txpower, '10');
-    await saveWireless({ ...radio, channel: '44' }, radio);
+    // HW-177: changing the same field on a stale baseline refuses instead of overwriting LuCI's '149'.
+    await assert.rejects(() => saveWireless({ ...radio, channel: '44' }, radio), /changed outside Flux/i);
+    assert.equal(r.uci.wireless.radio0.channel, '149');
+    const reloaded = (await loadWireless()).find((x) => x.id === 'radio0')!;
+    await saveWireless({ ...reloaded, channel: '44' }, reloaded);
     assert.equal(r.uci.wireless.radio0.channel, '44');
   } finally {
     r.restore();

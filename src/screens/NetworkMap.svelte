@@ -55,7 +55,8 @@
     activeDnsServers,
     clientLabelForMac,
     fleetView,
-    mergeFleetClients
+    mergeFleetClients,
+    topologyClients
   } from '../lib/overview';
   import { pageMeta, go, deviceConfigTick } from '../lib/stores';
   import { toast } from '../lib/toast';
@@ -314,7 +315,7 @@
 
   <div class="grid map-grid">
     <OverviewTopology
-      {clients}
+      clients={topologyClients(clients, fleet)}
       fleetBeacons={fleet.beacons}
       routerModel={board?.model ?? 'Router'}
       bind:selected

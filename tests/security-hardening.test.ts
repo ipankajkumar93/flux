@@ -390,8 +390,12 @@ test('ACL lists UCI configs explicitly (no wildcard, no rpcd/luci) and allows th
     assert.ok(Array.isArray(list) && list.length > 5, side);
     assert.ok(!list.includes('*'), `${side}: no uci wildcard`);
     assert.ok(!list.includes('rpcd') && !list.includes('luci'), `${side}: no rpcd/luci`);
-    for (const need of ['network', 'wireless', 'firewall', 'dhcp', 'system', 'uhttpd', 'flux'])
-      assert.ok(list.includes(need), `${side}: ${need}`);
+    const base = side === 'read' ? ['wireless', 'firewall', 'dhcp', 'system', 'uhttpd', 'flux'] : ['network', 'wireless', 'firewall', 'dhcp', 'system', 'uhttpd', 'flux'];
+    for (const need of base) assert.ok(list.includes(need), `${side}: ${need}`);
+    if (side === 'read') {
+      assert.ok(!list.includes('network') && !list.includes('ddns'), 'read: secret configs go through flux.config');
+      assert.deepEqual(acl.flux.read.ubus['flux.config'], ['get', 'changes']);
+    }
   }
   assert.deepEqual(acl.flux.read.file['/lib/libustream-ssl.so'], ['list']);
   assert.match(acl.flux.description, /root-equivalent/);

@@ -40,13 +40,22 @@
   onMount(load);
 
   let hasAdblock = $derived(features.some((f) => f.id === 'adblock' && f.installed));
+  let bothDnsBlockers = $derived(
+    features.some((f) => f.id === 'adblock' && f.installed && f.enabled) &&
+      features.some((f) => f.id === 'adguardhome' && f.installed && f.enabled)
+  );
 
   async function toggle(f: Feature, on: boolean) {
     if (!f.installed) return;
     busy = true;
     const prev = f.enabled;
+    const adguardOn = f.id === 'adblock' && on && features.some((x) => x.id === 'adguardhome' && x.installed && x.enabled);
     f.enabled = on; features = features;
-    try { await setFeature(f, on); toast((on ? 'Turned on: ' : 'Turned off: ') + f.label); }
+    try {
+      await setFeature(f, on);
+      if (adguardOn) toast(tr('networkProtection.bothDnsToast', 'Adblock enabled while AdGuard Home is active: both filter DNS. Turn one off to avoid conflicts.'), 'warning');
+      else toast((on ? 'Turned on: ' : 'Turned off: ') + f.label);
+    }
     catch (e) { f.enabled = prev; features = features; toast((e instanceof Error && e.message) || tr('networkProtection.couldNotChangeSetting', 'Could not change setting'), 'error'); }
     finally { busy = false; }
   }
@@ -85,6 +94,18 @@
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
+  {#if bothDnsBlockers}
+    <Notice tone="warn" class="u-max-w-780 u-mb-16">
+      <b>{tr('networkProtection.bothDnsTitle', 'Both Adblock and AdGuard Home are active.')}</b>
+      {tr('networkProtection.bothDnsBody', 'Both filter DNS and can conflict or double-block lookups. Turn one off to avoid problems.')}
+    </Notice>
+  {/if}
+  {#if hasAdblock || features.some((f) => f.id === 'adguardhome' && f.installed && f.enabled)}
+    <Notice tone="info" class="u-max-w-780 u-mb-16">
+      <b>{tr('networkProtection.dnsBypassTitle', 'Devices using another DNS server bypass blocking.')}</b>
+      {tr('networkProtection.dnsBypassBody', 'Phones, browsers, or apps set to a custom or private DNS (such as DoH/DoT) skip router DNS filtering.')}
+    </Notice>
+  {/if}
   <div class="cardgrid u-mb-18">
     {#each features as f, ki (ki)}
       <div class="gcard" class:off={!f.enabled || !f.installed}>

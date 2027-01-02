@@ -28,9 +28,9 @@ export async function hasNoRootPassword(
   return client.checkPassword('root', '').catch(() => null);
 }
 
-/** Asks this router, and the access points known to have none, again. An unanswered question keeps what is shown. */
-export async function refreshRootPassword(): Promise<void> {
-  const aps = Object.keys(get(apsWithoutPassword));
+/** Asks this router (and optionally access points known to have none) again. An unanswered question keeps what is shown. */
+export async function refreshRootPassword(includeAps = true): Promise<void> {
+  const aps = includeAps ? Object.keys(get(apsWithoutPassword)) : [];
   await Promise.all([
     hasNoRootPassword().then((missing) => {
       if (missing !== null) rootPasswordMissing.set(missing);

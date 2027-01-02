@@ -65,12 +65,15 @@ flux_write_heal_stash() {
 		/usr/libexec/rpcd/flux.history \
 		/usr/libexec/rpcd/flux.snapshot \
 		/usr/libexec/rpcd/flux.alerts \
+		/usr/libexec/rpcd/flux.config \
+		/usr/libexec/rpcd/flux.ddns \
 		/usr/libexec/rpcd/flux.mesh \
 		/usr/libexec/rpcd/flux.ap \
 		/usr/libexec/flux \
 		/usr/share/flux \
 		/etc/hotplug.d/iface/96-flux-ap-roaming \
 		/etc/hotplug.d/iface/97-flux-uplink \
+		/etc/hotplug.d/iface/97-flux-route \
 		/etc/hotplug.d/iface/98-flux-mesh-guard \
 		/etc/hotplug.d/iface/99-flux-wan \
 		/etc/hotplug.d/dhcp/99-flux-newdev \

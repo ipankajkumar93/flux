@@ -205,5 +205,59 @@ test('Mesh page card: shown on the Gateway, Refresh / Fix wired, the same words 
   assert.match(src, /api\.mesh\.fixRoaming\(health, pick\.map/);
   assert.match(src, /removeEventListener\('click', onHealthClick\)/, 'listener removed on unmount');
   const pluginApi = readFileSync('src/lib/pluginApi.ts', 'utf8');
-  assert.match(pluginApi, /roamingHealth: \(\) => readGatewayRoamingHealth\(\)/);
+  assert.match(pluginApi, /roamingHealth: async \(\) => \(await import\('\.\/audit'\)\)\.readGatewayRoamingHealth\(\)/);
+});
+
+test('HW-169: enabled-but-stopped usteer is reported as roam-usteer-stopped even if flux.mesh info says active', async () => {
+  const r = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', ipaddr: '192.168.1.1' } },
+      wireless: {
+        radio1: { '.type': 'wifi-device', band: '5g' },
+        home: ap({ ssid: 'Home' })
+      },
+      usteer: { u: { '.type': 'usteer', network: 'lan' } }
+    },
+    handlers: handlers({
+      'flux.mesh.info': () => ({ usteer: true, dawn: false, usteer_active: true, dawn_active: false }),
+      'rc.list': () => ({ usteer: { start: 50, enabled: true, running: false } }),
+      'usteer.remote_hosts': () => ({})
+    })
+  });
+  try {
+    const report = await runFleetConfigAudit();
+    const roam = report.findings.filter((f) => f.ruleId === 'roam-usteer-stopped');
+    assert.equal(roam.length, 1, 'enabled-but-stopped usteer must be flagged');
+  } finally {
+    r.restore();
+  }
+  const meshSh = readFileSync('openwrt/files-mesh/usr/libexec/rpcd/flux.mesh', 'utf8');
+  assert.match(meshSh, /json_add_boolean usteer_active "\$\(_daemon_running usteer usteerd/);
+});
+
+test('HW-173: usteer.remote_hosts replying [0] (no data) means zero peers heard and flags roam-peer-missing', async () => {
+  const r = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', ipaddr: '192.168.1.1' } },
+      wireless: {
+        radio1: { '.type': 'wifi-device', band: '5g' },
+        home: ap({ ssid: 'Home' })
+      },
+      usteer: { u: { '.type': 'usteer', network: 'lan' } }
+    },
+    handlers: handlers({
+      'usteer.remote_hosts': () => undefined
+    })
+  });
+  try {
+    const h = await readGatewayRoamingHealth();
+    assert.ok(h);
+    assert.deepEqual(
+      h.findings.map((f) => f.ruleId),
+      ['roam-peer-missing'],
+      'empty [0] reply must report the Adopted AP as not heard instead of skipping the check'
+    );
+  } finally {
+    r.restore();
+  }
 });

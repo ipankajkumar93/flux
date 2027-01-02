@@ -3,10 +3,11 @@ import { DEFAULT_NETMASK, PROBE_HOST, TIMEOUT_MS } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { execFile } from './exec';
 import { getWan, type WanStatus } from './net';
-import { isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6, isMac, isNetmask, prefixToMask } from './validate';
+import { isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6, isMac, isNetmask, isUnicastMac, maskToPrefix, prefixToMask } from './validate';
 import { findSubnetClash } from './segmentsModel';
 import { gatewayProblem, ownAddressProblem } from './addressRules';
-import { InterfaceDump, callChecked, getUciConfig, getUciSection, type UciSection } from './schemas';
+import { hasHiddenOption } from './secretOptions';
+import { DeviceStatusMap, InterfaceDump, callChecked, getUciConfig, getUciSection, type UciSection } from './schemas';
 
 const readDump = (client: UbusClient) =>
   callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null);
@@ -15,7 +16,10 @@ export interface WanCfg {
   iface?: string;
   proto: string;
   username: string;
+  /** What was typed. The saved one is never read back: blank keeps it. */
   password: string;
+  /** A password is saved on the router (its value is not sent to the browser). */
+  passwordSaved?: boolean;
   ipaddr: string;
   netmask: string;
   gateway: string;
@@ -45,6 +49,16 @@ export function findWifiUplink(wirelessVals: Record<string, Record<string, unkno
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 const WAN_PROTOS = new Set(['dhcp', 'pppoe', 'pppoa', 'static', 'qmi', 'ncm', 'mbim', 'modemmanager', '3g']);
+
+/** The IPv6 WAN interface: the dhcpv6 interface (preferring one named wan6); '' when none exists. */
+export function findWan6Section(netVals: Record<string, Record<string, unknown>>): string {
+  const isIf = (id: string) => netVals?.[id]?.['.type'] === 'interface';
+  if (isIf('wan6')) return 'wan6';
+  for (const [id, s] of Object.entries(netVals ?? {})) {
+    if (s?.['.type'] === 'interface' && String(s.proto ?? '') === 'dhcpv6') return id;
+  }
+  return '';
+}
 
 function pickWanSection(netVals: Record<string, UciSection>, ifaceDump: InterfaceDump | null): string {
   const isCandidateSection = (name: string) =>
@@ -76,12 +90,21 @@ export async function resolveWanSection(client: UbusClient = defaultUbusClient):
   return pickWanSection(netVals, ifaceDump);
 }
 
+const WAN_GW_ROUTE = 'flux_wan_gw';
+const isSlash32 = (mask: string) => isNetmask(mask) && maskToPrefix(mask) === 32;
+
 export async function loadWan(client: UbusClient = defaultUbusClient): Promise<WanCfg> {
   const iface = await resolveWanSection(client);
   const [v, w] = await Promise.all([
     getUciSection('network', iface, client), // no fallback (C-05): a guessed "dhcp" would be saved as real
     getUciConfig('wireless', client).catch(() => ({}))
   ]);
+  const netmask = text(v.netmask) || DEFAULT_NETMASK;
+  let gateway = text(v.gateway);
+  if (!gateway && text(v.proto) === 'static' && isSlash32(netmask)) {
+    const rt = await getUciSection('network', WAN_GW_ROUTE, client).catch(() => null);
+    if (rt?.['.type'] === 'route' && text(rt.interface) === iface) gateway = text(rt.gateway);
+  }
   const wifiUplink = findWifiUplink(w, iface);
   const dev = text(v.device || v.ifname);
   const vm = dev.match(/^(.+)\.(\d+)$/);
@@ -89,16 +112,17 @@ export async function loadWan(client: UbusClient = defaultUbusClient): Promise<W
     iface,
     proto: text(v.proto) || 'dhcp',
     username: text(v.username),
-    password: text(v.password),
+    password: '',
     ipaddr: text(v.ipaddr),
-    netmask: text(v.netmask) || DEFAULT_NETMASK,
-    gateway: text(v.gateway),
+    netmask,
+    gateway,
     peerdns: v.peerdns !== '0',
     dns: Array.isArray(v.dns) ? v.dns.join(' ') : text(v.dns),
     device: vm ? vm[1]! : dev, // both groups are mandatory in the regex
     vlanId: vm ? vm[2]! : '',
     macaddr: text(v.macaddr),
     mtu: text(v.mtu),
+    ...(hasHiddenOption(v, 'password') ? { passwordSaved: true } : {}),
     ...(wifiUplink ? { wifiUplink } : {}),
     ...(text(v.disabled) === '1' ? { wanDisabled: true } : {})
   };
@@ -140,7 +164,14 @@ export function wanProblem(c: WanCfg): string {
     if (bad) return `"${bad}" is not a valid DNS server address`;
   }
   if (c.vlanId.trim() && !isIntIn(c.vlanId, 1, 4094)) return 'ISP VLAN ID must be between 1 and 4094';
-  if (c.macaddr.trim() && !isMac(c.macaddr)) return 'Cloned MAC must look like AA:BB:CC:DD:EE:FF';
+  if (c.macaddr.trim() && !isUnicastMac(c.macaddr)) {
+    return !isMac(c.macaddr)
+      ? 'Cloned MAC must look like AA:BB:CC:DD:EE:FF'
+      : tr(
+          'wan.clonedMacUnicast',
+          'Cloned MAC must be a unicast address (not all zeros, broadcast, or a group address)'
+        );
+  }
   if (c.mtu.trim() && !isIntIn(c.mtu, 576, 9000)) return 'MTU must be between 576 and 9000';
   if (c.device.trim() && !isIfname(c.device)) return 'The WAN device name is not valid';
   return '';
@@ -150,7 +181,12 @@ export function wanProblem(c: WanCfg): string {
  * Devices the WAN may use: the live device list minus the LAN bridge and its ports (C-19), so the
  * picker cannot put the WAN on the network this session arrives through. The current device stays.
  */
-export function wanDeviceChoices(names: string[], netVals: Record<string, Record<string, unknown>>, current: string): string[] {
+export function wanDeviceChoices(
+  names: string[],
+  netVals: Record<string, Record<string, unknown>>,
+  current: string,
+  liveBridgeMembers: string[] = []
+): string[] {
   const lanDev = text(netVals?.lan?.device || netVals?.lan?.ifname).split('.')[0] || 'br-lan';
   const blocked = new Set<string>([lanDev]);
   for (const s of Object.values(netVals ?? {})) {
@@ -159,12 +195,18 @@ export function wanDeviceChoices(names: string[], netVals: Record<string, Record
       for (const p of ports) if (p) blocked.add(String(p));
     }
   }
+  for (const m of liveBridgeMembers) if (m) blocked.add(m);
   return Array.from(new Set([...(current ? [current] : []), ...names])).filter((n) => n === current || !blocked.has(n));
 }
 
 export async function loadWanDeviceChoices(names: string[], current: string, client: UbusClient = defaultUbusClient): Promise<string[]> {
-  const netVals = await getUciConfig('network', client).catch(() => ({}));
-  return wanDeviceChoices(names, netVals, current);
+  const [netVals, devStatus] = await Promise.all([
+    getUciConfig('network', client).catch((): Record<string, UciSection> => ({})),
+    callChecked(DeviceStatusMap, 'network.device', 'status', {}, {}, client).catch(() => null)
+  ]);
+  const lanDev = text(netVals.lan?.device || netVals.lan?.ifname).split('.')[0] || 'br-lan';
+  const liveMembers = devStatus?.[lanDev]?.['bridge-members'] ?? [];
+  return wanDeviceChoices(names, netVals, current, liveMembers);
 }
 
 function overlapText(c: WanCfg, network: Record<string, UciSection>, iface: string, dump: InterfaceDump | null): string {
@@ -210,17 +252,24 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
   const values: Record<string, unknown> = { proto: c.proto, ...(c.peerdns ? {} : { peerdns: '0' }) };
   if (c.proto === 'pppoe') {
     values.username = c.username;
-    values.password = c.password;
+    // Blank = not typed. Writing it would empty the saved password and cut the internet.
+    if (c.password) values.password = c.password;
   }
+  const slash32Gw = c.proto === 'static' && isSlash32(c.netmask) && Boolean(c.gateway.trim());
   if (c.proto === 'static') {
     values.ipaddr = c.ipaddr;
     values.netmask = c.netmask;
-    values.gateway = c.gateway;
+    if (!slash32Gw) values.gateway = c.gateway;
   }
+  const prevDev = text(
+    (netVals[iface] as Record<string, unknown> | undefined)?.device ||
+      (netVals[iface] as Record<string, unknown> | undefined)?.ifname
+  );
   const baseDev = (c.device || '').trim();
   const vlan = (c.vlanId || '').trim();
-  if (baseDev) {
-    values.device = vlan ? `${baseDev}.${vlan}` : baseDev;
+  const nextDev = baseDev ? (vlan ? `${baseDev}.${vlan}` : baseDev) : '';
+  if (nextDev) {
+    values.device = nextDev;
   }
   if (c.macaddr.trim()) values.macaddr = c.macaddr.trim().toUpperCase();
   if (c.mtu.trim()) values.mtu = c.mtu.trim();
@@ -231,6 +280,13 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
   // Deletes of absent options are already no-ops (ignoreMissing in stage()); anything else is a real
   // failure and must stop the save instead of committing a half-staged config (C-01).
   await client.uciSet('network', iface, values);
+  // Keep wan6 on the same tagged/untagged device when it explicitly referenced the old WAN device (HW-181).
+  if (nextDev && prevDev && nextDev !== prevDev) {
+    const wan6 = findWan6Section(netVals);
+    if (wan6 && wan6 !== iface && text((netVals[wan6] as Record<string, unknown> | undefined)?.device) === prevDev) {
+      await client.uciSet('network', wan6, { device: nextDev });
+    }
+  }
   // Only DHCP and static never use credentials: pppoa/3g/qmi/ncm/mbim/modemmanager keep theirs (C-06).
   if (c.proto === 'dhcp' || c.proto === 'static') {
     await client.uciDelete('network', iface, 'username');
@@ -242,6 +298,15 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
     await client.uciDelete('network', iface, 'ipaddr');
     await client.uciDelete('network', iface, 'netmask');
     await client.uciDelete('network', iface, 'gateway');
+  } else if (slash32Gw) {
+    // OpenWrt netifd needs an explicit onlink default route for /32 static WANs (WAN-06).
+    await client.uciDelete('network', iface, 'gateway');
+    const rtVals = { interface: iface, target: '0.0.0.0', netmask: '0.0.0.0', gateway: c.gateway.trim(), onlink: '1' };
+    if (netVals[WAN_GW_ROUTE]?.['.type'] === 'route') await client.uciSet('network', WAN_GW_ROUTE, rtVals);
+    else await client.uciAdd('network', 'route', WAN_GW_ROUTE, rtVals);
+  }
+  if (!slash32Gw && netVals[WAN_GW_ROUTE]) {
+    await client.uciDelete('network', WAN_GW_ROUTE);
   }
   if (!customDns || !customDns.length) await client.uciDelete('network', iface, 'dns');
   if (c.peerdns) await client.uciDelete('network', iface, 'peerdns');

@@ -155,6 +155,12 @@ export function lanProblem(c: LanCfg): string {
   if (wrong) return wrong;
   if (c.dhcp) {
     if (!isIntIn(c.start, 0, 65535) || !isIntIn(c.limit, 1, 65535)) return 'The DHCP address pool is not valid';
+    const start = Number(c.start);
+    const limit = Number(c.limit);
+    const net = (ip4ToInt(c.ipaddr) & ip4ToInt(c.netmask)) >>> 0;
+    const own = ip4ToInt(c.ipaddr) >>> 0;
+    if (limit === 1 && ((net + start) >>> 0) === own)
+      return tr('lan.poolOnlyRouter', 'The DHCP pool cannot contain only the router’s own address.');
     if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d, two minutes or more';
   }
   return lanDnsProblem(c);

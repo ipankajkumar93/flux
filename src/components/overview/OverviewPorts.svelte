@@ -3,6 +3,7 @@
   // Overview: Physical Ports. Page 1 is this router, then every Adopted / Monitored AP (wrap-around pager).
   // A node's ports are read through its own signed-in session, never with Gateway rights.
   import { untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { fly } from 'svelte/transition';
   import ApSignInNote from '../ApSignInNote.svelte';
   import PortRack from '../PortRack.svelte';
@@ -111,7 +112,7 @@
   </div>
   <div class="panel-b pp-body u-p-16-20">
     {#key portPage?.ip}
-      <div in:fly={{ x: 40 * portDir, duration: 180 }}>
+      <div in:fly={{ x: 40 * portDir, duration: prefersReducedMotion.current ? 0 : 180 }}>
         {#if portPage?.self}
           <PortRack ports={sortedPorts} {wanDevice} active={portTrafficActive} {labelForMac} />
         {:else if !np || np.state === 'loading'}

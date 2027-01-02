@@ -452,5 +452,12 @@ export function resetAllBeaconSessions(): void {
   publish();
 }
 
-registerLogoutHook(resetAllBeaconSessions);
+/** Destroy active beacon sessions on the routers before Gateway logout completes, clearing local state right away (HW-193). */
+export async function logoutAllBeaconSessions(): Promise<void> {
+  const active = [...clients.values()];
+  resetAllBeaconSessions();
+  await Promise.allSettled(active.map((c) => c.logout()));
+}
+
+registerLogoutHook(logoutAllBeaconSessions);
 syncKeepAlive(); // sessions restored after a page reload

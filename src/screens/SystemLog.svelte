@@ -6,9 +6,9 @@
   import { pageMeta, goSub, subPath } from '../lib/stores';
   import { pickTab } from '../lib/subTabs';
   import { onMount, onDestroy, tick, untrack } from 'svelte';
-  import { InterfaceDump, callChecked, readFileText } from '../lib/schemas';
+  import { InterfaceDump, callChecked } from '../lib/schemas';
   import { execFile } from '../lib/exec';
-  import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../lib/net';
+  import { getLog, getNeighbors, getKernelRoutes, mergeRoutes, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry, type NeighborRow } from '../lib/net';
   import Icon from '../components/Icon.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -21,7 +21,7 @@
 
   let entries = $state<LogEntry[]>([]);
   let dmesgLines = $state<string[]>([]);
-  let arpRows: { ip: string; mac: string; dev: string; flags: string }[] = $state([]);
+  let arpRows: NeighborRow[] = $state([]);
   let routes: { iface: string; target: string; gateway: string }[] = $state([]);
 
   let loading = $state(true);
@@ -61,24 +61,13 @@
   async function loadNeighbors() {
     loading = true;
     try {
-      const [arpRes, dump] = await Promise.all([
-        readFileText('/proc/net/arp').catch(() => ''),
+      const [arp, kRoutes, dump] = await Promise.all([
+        getNeighbors(),
+        getKernelRoutes().catch(() => []),
         callChecked(InterfaceDump, 'network.interface', 'dump').catch(() => ({ interface: [] }))
       ]);
-      const arp: typeof arpRows = [];
-      for (const line of arpRes.split('\n').slice(1)) {
-        const c = line.trim().split(/\s+/);
-        // c.length >= 6 guarantees indexes 0..5 exist.
-        if (c.length >= 6) arp.push({ ip: c[0]!, flags: c[2]!, mac: c[3]!.toUpperCase(), dev: c[5]! });
-      }
       arpRows = arp;
-      const rts: typeof routes = [];
-      for (const iface of dump.interface) {
-        for (const rt of iface.route) {
-          rts.push({ iface: iface.interface ?? '', target: `${rt.target}/${rt.mask ?? 0}`, gateway: rt.nexthop || 'direct' });
-        }
-      }
-      routes = rts;
+      routes = mergeRoutes(kRoutes, dump.interface);
       error = '';
     } catch { error = tr('systemLog.couldNotReadNeighborRoute', 'Could not read neighbor/route tables.'); }
     finally { loading = false; }
@@ -151,7 +140,7 @@
     <div class="u-ox-auto"><table class="clients">
       <thead><tr><th>{tr('common.ipAddress2', 'IP Address')}</th><th>{tr('systemLog.macAddress', 'MAC Address')}</th><th>{tr('common.interface', 'Interface')}</th><th>{tr('systemLog.state', 'State')}</th></tr></thead>
       <tbody>
-        {#each arpRows as a, ki (ki)}<tr class="u-cursor-default"><td class="mono">{a.ip}</td><td class="mono">{a.mac}</td><td class="mono">{a.dev}</td><td class="mono hint">{a.flags === '0x0' ? tr('systemLog.incomplete', 'incomplete') : tr('systemLog.reachable', 'reachable')}</td></tr>{/each}
+        {#each arpRows as a, ki (ki)}<tr class="u-cursor-default"><td class="mono">{a.ip}</td><td class="mono">{a.mac}</td><td class="mono">{a.dev}</td><td class="mono hint">{a.state === 'incomplete' ? tr('systemLog.incomplete', 'incomplete') : a.state === 'stale' ? tr('systemLog.stale', 'stale') : a.state === 'permanent' ? tr('systemLog.permanent', 'permanent') : tr('systemLog.reachable', 'reachable')}</td></tr>{/each}
         {#if !arpRows.length}<tr><td colspan="4" class="u-c-muted u-p-18">{tr('systemLog.arpTableEmpty', 'ARP table empty.')}</td></tr>{/if}
       </tbody>
     </table></div>

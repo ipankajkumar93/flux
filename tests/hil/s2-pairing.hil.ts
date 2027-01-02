@@ -7,6 +7,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { GW, AP, sh, uciGet, uciChanges, ubus, waitFor } from './lib/router';
 import { signIn, openRoute, useGatewayPassword } from './lib/ui';
+import { proofAs } from './lib/proofAs';
 
 const paired = (): string => {
   const { nodes } = ubus<{ nodes: { ip: string; paired?: string }[] }>(GW, 'flux.mesh', 'nodes', {});
@@ -42,6 +43,13 @@ test('@pk0 PK0 An access point with an older Flux is shown as Not paired', async
   await signIn(page, GW);
   await syncRefused(page);
   await expect(row(page).getByText('Not paired', { exact: true })).toHaveAttribute('title', /update Flux/);
+  proofAs(
+    'PK0',
+    'an access point with a Flux from before pairing is listed as Not paired with the hint to update',
+    'Gateway',
+    'Adopted AP'
+  );
+  proofAs('PK0', 'its wireless settings are untouched', 'Gateway', 'Adopted AP');
 });
 
 test('@mutate @pk1 PK1 An access point from before pairing: one sign-in pairs it', async ({ page }) => {
@@ -58,16 +66,30 @@ test('@mutate @pk1 PK1 An access point from before pairing: one sign-in pairs it
   const form = page.locator('form.asi');
   await expect(form).toContainText('has not proved that it belongs to your network');
   expect(paired(), 'opening the window changes nothing').toBe('no');
+  proofAs('PK1', 'before the sign-in it is Not paired and gets no sync', 'Gateway', 'Adopted AP');
   await form.locator('.asi-go').click();
   await expect(form).toHaveCount(0, { timeout: 40_000 });
   await expect(row(page).getByText('Not paired', { exact: true })).toHaveCount(0, { timeout: 60_000 });
   expect(paired()).toBe('yes');
   expect(mode(GW, '/etc/flux/mesh-keys.json')).toBe('-rw-------');
   expect(mode(AP, '/etc/flux/mesh-key')).toBe('-rw-------');
+  expect(
+    sh(GW, 'jsonfilter -i /etc/flux/mesh-keys.json -e "@[*].key"').includes(
+      sh(AP, 'jsonfilter -i /etc/flux/mesh-key -e @.key').trim()
+    ),
+    'the same key on both'
+  ).toBe(true);
+  proofAs(
+    'PK1',
+    'one sign-in pairs it: both routers hold the key, files readable by root only',
+    'Gateway',
+    'Adopted AP'
+  );
   const key = sh(AP, 'jsonfilter -i /etc/flux/mesh-key -e @.key').trim();
   expect(key.length).toBe(64);
   const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
   expect(stored.includes(key), 'the browser does not have the key').toBe(false);
+  proofAs('PK1', 'the key never reaches the browser', 'Gateway', 'Adopted AP');
 });
 
 test('@mutate @pk2 PK2 Both sides prove themselves, also after a restart of their services; the light follows', async () => {
@@ -76,6 +98,12 @@ test('@mutate @pk2 PK2 Both sides prove themselves, also after a restart of thei
   expect(gatewayState()).toBe('member');
   for (const ip of [GW, AP]) sh(ip, 'rm -f /tmp/flux-mesh-peers.json; /etc/init.d/rpcd restart');
   expect(await waitFor(() => paired() === 'yes', 40_000), 'paired again without doing anything').toBe(true);
+  proofAs(
+    'PK2',
+    'the Gateway accepts the access point only with the right proof, also after both services restarted',
+    'Gateway',
+    'Adopted AP'
+  );
   expect(gatewayState()).toBe('member');
 
   const flux = sh(GW, 'cat /etc/config/flux | md5sum').trim();
@@ -90,6 +118,7 @@ test('@mutate @pk2 PK2 Both sides prove themselves, also after a restart of thei
     await new Promise((r) => setTimeout(r, 70_000));
     expect(lights(), 'an unsigned "on" is ignored').toBe('off');
     expect(gatewayState()).toBe('unproven');
+    proofAs('PK2', 'the access point accepts the Gateway only with the right proof', 'Gateway', 'Adopted AP');
   } finally {
     sh(
       GW,
@@ -98,6 +127,7 @@ test('@mutate @pk2 PK2 Both sides prove themselves, also after a restart of thei
   }
   expect(sh(GW, 'cat /etc/config/flux | md5sum').trim(), 'R1 settings as before').toBe(flux);
   expect(await waitFor(() => lights() === 'colour', 90_000), 'on again with a signed answer').toBe(true);
+  proofAs('PK2', 'the light follows a signed answer and ignores an unsigned one', 'Gateway', 'Adopted AP');
   expect(paired()).toBe('yes');
 });
 
@@ -118,6 +148,7 @@ test('@mutate @pk3 PK3 Remove withdraws the key', async ({ page }) => {
   expect(await waitFor(() => uciGet(AP, 'flux.mesh.role') === 'standalone', 180_000, 3000), 'R2 left').toBe(true);
   await page.waitForTimeout(20_000);
   expect(sh(AP, '[ -e /etc/flux/mesh-key ] && echo there || echo gone').trim(), 'R2 deleted its key').toBe('gone');
+  proofAs('PK3', 'Remove deletes the key on the access point', 'Gateway', 'Adopted AP');
 
   // R2 pretends it never left: first with everything it had, then with a new join id.
   sh(
@@ -129,10 +160,12 @@ test('@mutate @pk3 PK3 Remove withdraws the key', async ({ page }) => {
   try {
     expect(paired(), 'its old key').toBe('not listed');
     expect(gatewayState(), 'and it is told so').toBe('removed');
+    proofAs('PK3', 'with the old key it is told that it was removed and is not listed', 'Gateway', 'Adopted AP');
     sh(AP, 'uci set flux.mesh.join_id=0123456789abcdef; uci commit flux');
     // It really left, so its address is free again; without a valid key it is a stranger: visible, never paired.
     expect(paired(), 'a new join id with the withdrawn key').toBe('no');
     expect(gatewayState(), 'R1 does not call it a member').not.toBe('member');
+    proofAs('PK3', 'with a new join id it is a stranger, never a member', 'Gateway', 'Adopted AP');
   } finally {
     sh(AP, 'cp /tmp/hil-flux /etc/config/flux; rm -f /etc/flux/mesh-key /tmp/hil-flux /tmp/hil-key /tmp/hil-jid');
   }
@@ -151,5 +184,7 @@ test('@mutate @pk4 PK4 Added again from the Gateway it is paired at once', async
   await main.getByRole('button', { name: 'Add', exact: true }).last().click();
   expect(await waitFor(() => uciGet(AP, 'flux.mesh.mode') === 'adopt', 180_000, 3000), 'R2 joined again').toBe(true);
   expect(await waitFor(() => paired() === 'yes', 120_000, 5000), 'paired without a further step').toBe(true);
+  proofAs('PK4', 'added again it is paired without a further step', 'Gateway', 'Adopted AP');
   expect(gatewayState()).toBe('member');
+  proofAs('PK4', 'the access point recognises its Gateway', 'Gateway', 'Adopted AP');
 });

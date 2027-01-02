@@ -13,6 +13,7 @@
   } from '../lib/connectionCheck';
   import { DIAG_TARGETS } from '../lib/defaults';
   import Notice from './Notice.svelte';
+  import NatNotice from './NatNotice.svelte';
 
   type Shown = StepState | 'idle' | 'running';
 
@@ -113,14 +114,7 @@
   </ol>
 
   {#if report?.nat && !busy}
-    <Notice role="note" class="u-mt-18">
-      <b>
-        {report.nat.kind === 'cgnat'
-          ? tr('conncheck.natCgnatTitle', 'Shared provider address (carrier-grade NAT)')
-          : tr('conncheck.natDoubleTitle', 'Another router in front of this one')}
-      </b>
-      <div>{report.nat.text}</div>
-    </Notice>
+    <NatNotice nat={report.nat} class="u-mt-18" />
   {/if}
 </div>
 
@@ -152,7 +146,7 @@
     background: var(--warn-soft);
     color: var(--warn-text);
   }
-  /* The longest name sets its column, so every state starts at the same place. */
+  /* The longest name (at least 300px on wider screens) sets its column so states align with breathing room. */
   .cc-steps {
     list-style: none;
     margin: 0;
@@ -238,6 +232,11 @@
   }
   .cc-head .statechip {
     justify-self: start;
+  }
+  @media (min-width: 600px) {
+    .cc-head b {
+      min-width: 300px;
+    }
   }
   .cc-skipped .cc-head b,
   .cc-idle .cc-head b {

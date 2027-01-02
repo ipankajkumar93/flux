@@ -9,11 +9,12 @@ import { execFile, type ExecResult } from './exec';
 import { statExists } from './capabilities';
 import { applyWithVerifiedConfirm } from './confirm';
 import { stageDmzLast, stageWanZone, resolveWanZoneName } from './firewall';
+import { portSpan } from './dmzRules';
 import { generateWgKeypair } from './wgKeys';
 import { refusedOvpnOptions } from './ovpnImport';
 import { stageKillSwitchOffFor } from './wgKillSwitch';
 import { tunnelRangeProblem, vpnServerProblem } from './addressRules';
-import { ip4ToInt, isCidr4, isIfname } from './validate';
+import { ip4ToInt, isCidr4, isCidr6, isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6 } from './validate';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
 function toArr(v: unknown): string[] {
@@ -172,29 +173,49 @@ async function liveIfaces(client: UbusClient): Promise<{ ifaces: Map<string, Liv
 
 type WgDumpIface = { ifacePub?: string; peers: Map<string, { hs: number; rx: number; tx: number }> };
 
+/**
+ * Secret-free WireGuard telemetry (VPN-05 / HW-194): uses public-key, latest-handshakes and transfer
+ * instead of `wg show all dump`, whose column 1 carries the raw private key over /ubus.
+ */
 async function readWgDump(client: UbusClient = defaultUbusClient): Promise<Map<string, WgDumpIface>> {
   const map = new Map<string, WgDumpIface>();
+  const runWg = (args: string[]) =>
+    execFile('/usr/bin/wg', args, { retries: 0 }, client)
+      .catch(() => execFile('wg', args, { retries: 0 }, client))
+      .then((r) => (r.ok ? r.stdout : ''), () => '');
+  const ensure = (iface: string): WgDumpIface => {
+    const cur = map.get(iface) ?? { peers: new Map() };
+    map.set(iface, cur);
+    return cur;
+  };
   try {
-    // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/usr/bin/wg","params":["show","all","dump"]}]}'
-    const dump = ['show', 'all', 'dump'];
-    const r = await execFile('/usr/bin/wg', dump, { retries: 0 }, client).catch(() => execFile('wg', dump, { retries: 0 }, client));
-    const out = r.stdout;
-    for (const line of out.split('\n')) {
-      const cols = line.split('\t');
-      if (cols.length === 5) {
-        // cols.length is checked (5 or >=8) in each branch below, so the indexes used are in range.
-        // interface line: iface, priv, pub, port, fwmark
-        const cur: WgDumpIface = map.get(cols[0]!) ?? { peers: new Map() };
-        cur.ifacePub = cols[2]!;
-        map.set(cols[0]!, cur);
-      } else if (cols.length >= 8) {
-        // peer line: iface, pub, psk, endpoint, allowed, latest_hs, rx, tx
-        const cur: WgDumpIface = map.get(cols[0]!) ?? { peers: new Map() };
-        cur.peers.set(cols[1]!, { hs: Number(cols[5]!) || 0, rx: Number(cols[6]!) || 0, tx: Number(cols[7]!) || 0 });
-        map.set(cols[0]!, cur);
-      }
+    const [pubs, shakes, xfers] = await Promise.all([
+      runWg(['show', 'all', 'public-key']),
+      runWg(['show', 'all', 'latest-handshakes']),
+      runWg(['show', 'all', 'transfer'])
+    ]);
+    for (const line of pubs.split('\n')) {
+      const [iface, pub] = line.trim().split(/\s+/);
+      if (iface && pub) ensure(iface).ifacePub = pub;
     }
-  } catch { /* wg dump optional */ }
+    for (const line of shakes.split('\n')) {
+      const [iface, peerPub, hs] = line.trim().split(/\s+/);
+      if (!iface || !peerPub) continue;
+      const peers = ensure(iface).peers;
+      const cur = peers.get(peerPub) ?? { hs: 0, rx: 0, tx: 0 };
+      cur.hs = Number(hs) || 0;
+      peers.set(peerPub, cur);
+    }
+    for (const line of xfers.split('\n')) {
+      const [iface, peerPub, rx, tx] = line.trim().split(/\s+/);
+      if (!iface || !peerPub) continue;
+      const peers = ensure(iface).peers;
+      const cur = peers.get(peerPub) ?? { hs: 0, rx: 0, tx: 0 };
+      cur.rx = Number(rx) || 0;
+      cur.tx = Number(tx) || 0;
+      peers.set(peerPub, cur);
+    }
+  } catch { /* wg telemetry optional */ }
   return map;
 }
 
@@ -286,6 +307,29 @@ export async function createWgServer(
   if ('wg0' in existing) throw new Error(tr('vpn.anInterfaceNamedWg0Already', 'An interface named wg0 already exists; remove or rename it first.'));
   const bad = await vpnServerProblem(subnet.trim(), client);
   if (bad) throw new Error(bad);
+  // Add wg0 to the LAN firewall zone (the zone holding the `lan` network, not just one named "lan")
+  // and open the port on the real WAN zone (C-65: both were hardcoded).
+  // Check port clashes BEFORE staging wg0 so a refused setup leaves nothing staged.
+  const fw = await uciValues('firewall', client);
+  const wanZone = await resolveWanZoneName(client);
+  const wantPort = Number(listenPort);
+  const clash = Object.entries(fw).find(([, s]) => {
+    if (s?.['.type'] !== 'redirect' || s.enabled === '0' || s.src !== wanZone || !s.src_dport) return false;
+    const protos = toArr(s.proto).map((p) => p.toLowerCase());
+    const usesUdp = !protos.length || protos.some((p) => p === 'udp' || p === 'all' || p === 'any' || p === 'tcpudp');
+    if (!usesUdp) return false;
+    const [from, to] = portSpan(String(s.src_dport));
+    return wantPort >= from && wantPort <= to;
+  });
+  if (clash) {
+    const label = optStr(clash[1].name) || clash[0];
+    throw new Error(
+      tr('vpn.portUsedByForward', 'UDP port {port} is already used by port forward "{name}". Choose another port or remove that forward first.', {
+        port: listenPort,
+        name: label
+      })
+    );
+  }
   const { privateKey, publicKey } = generateWgKeypair();
   await client.uciAdd('network', 'interface', 'wg0', {
     proto: 'wireguard',
@@ -293,15 +337,11 @@ export async function createWgServer(
     listen_port: listenPort,
     addresses: [subnet.trim()]
   });
-  // Add wg0 to the LAN firewall zone (the zone holding the `lan` network, not just one named "lan")
-  // and open the port on the real WAN zone (C-65: both were hardcoded).
-  const fw = await uciValues('firewall', client);
   const zones = Object.entries(fw).filter(([, z]) => z?.['.type'] === 'zone');
   const lanZone = zones.find(([, z]) => toArr(z.network).includes('lan')) ?? zones.find(([, z]) => z.name === 'lan');
   if (lanZone && !toArr(lanZone[1].network).includes('wg0')) {
     await client.uciSet('firewall', lanZone[0], { network: [...toArr(lanZone[1].network), 'wg0'] });
   }
-  const wanZone = await resolveWanZoneName(client);
   await client.uciAdd('firewall', 'rule', undefined, {
     name: 'Allow-WireGuard-wg0',
     src: wanZone,
@@ -335,6 +375,23 @@ export function generatePeerConfig(opts: {
     'PersistentKeepalive = 25'
   ].join('\n');
 }
+
+async function readWgPublicKey(ifaceName: string, client: UbusClient = defaultUbusClient): Promise<string> {
+  if (!isIfname(ifaceName)) return '';
+  const map = await readWgDump(client);
+  return map.get(ifaceName)?.ifacePub ?? '';
+}
+
+export async function waitForWgPublicKey(ifaceName: string, client: UbusClient = defaultUbusClient, budgetMs = 8_000): Promise<string> {
+  let pub = '';
+  await pollUntil(async () => {
+    pub = await readWgPublicKey(ifaceName, client);
+    return Boolean(pub);
+  }, budgetMs, 500);
+  return pub;
+}
+
+export { readWgPublicKey };
 
 async function bounceWgInterface(ifaceName: string, client: UbusClient = defaultUbusClient): Promise<void> {
   if (!ifaceName) return;
@@ -393,6 +450,7 @@ export async function addPeer(
   });
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await bounceWgInterface(ifaceName, client);
+  await waitForWgPublicKey(ifaceName, client).catch(() => '');
 }
 export async function deletePeer(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const vals = await getUciSection('network', id, client).catch(() => null);
@@ -401,6 +459,7 @@ export async function deletePeer(id: string, client: UbusClient = defaultUbusCli
   await client.uciDelete('network', id);
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await bounceWgInterface(ifaceName, client);
+  await waitForWgPublicKey(ifaceName, client).catch(() => '');
 }
 
 /**
@@ -429,13 +488,21 @@ export async function deleteWgServer(id: string, client: UbusClient = defaultUbu
   await firewallApply(false, 120, client);
 }
 
+async function reloadOpenVpn(client: UbusClient): Promise<void> {
+  // UNVERIFIED on live 25.12.7: confirm procd reloads/stops openvpn instances via rc.init.
+  await client.call('rc', 'init', { name: 'openvpn', action: 'enable' }, { retries: 0 }).catch(() => {});
+  await client.call('rc', 'init', { name: 'openvpn', action: 'restart' }, { retries: 0 }).catch(() => {});
+}
+
 export async function setOvpnEnabled(id: string, enabled: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciSet('openvpn', id, { enabled: enabled ? '1' : '0' });
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
+  await reloadOpenVpn(client);
 }
 export async function deleteOvpn(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciDelete('openvpn', id);
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
+  await reloadOpenVpn(client);
 }
 
 /** `base`, or `base_2`, `base_3`... (kept within `max` characters) so a new import never overwrites an existing one. */
@@ -468,6 +535,7 @@ export async function addOvpnClient(name: string, ovpnText: string, client: Ubus
   await client.call('file', 'write', { path: file, data: ovpnText, mode: 384 });
   await client.uciAdd('openvpn', 'openvpn', id, { enabled: '1', config: file });
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
+  await reloadOpenVpn(client);
 }
 
 export interface WgQuickPeer { publicKey: string; presharedKey: string; endpoint: string; allowed: string; keepalive: string; }
@@ -507,11 +575,53 @@ export function parseWgQuick(text: string): WgQuick {
   return out;
 }
 
+/** Pre-stage validation for imported wg-quick configs (VPN-08). Returns plain error naming the field, or ''. */
+export function wgClientConfigProblem(cfg: WgQuick): string {
+  if (!cfg.privateKey) return tr('vpn.wgClientMissingPrivKey', 'Missing WireGuard private key in [Interface].');
+  if (!WG_KEY_RE.test(cfg.privateKey)) {
+    return tr('vpn.wgClientBadPrivKey', 'Invalid WireGuard private key (expected 44-character base64 key).');
+  }
+  if (!cfg.peers.length) return tr('vpn.wgClientMissingPeer', 'Missing [Peer] section with a public key.');
+  for (const addr of cfg.addresses) {
+    if (!isCidr4(addr) && !isCidr6(addr) && !isIpv4(addr) && !isIpv6(addr)) {
+      return tr('vpn.wgClientBadAddress', 'Invalid interface Address "{v}" (use IPv4/IPv6 CIDR, e.g. 10.0.0.2/32).', { v: addr });
+    }
+  }
+  for (const [i, p] of cfg.peers.entries()) {
+    const label = cfg.peers.length > 1 ? `Peer ${i + 1}` : 'Peer';
+    if (!p.publicKey || !WG_KEY_RE.test(p.publicKey)) {
+      return tr('vpn.wgClientBadPubKey', '{label} has an invalid WireGuard public key (expected 44-character base64 key).', { label });
+    }
+    if (p.presharedKey && !WG_KEY_RE.test(p.presharedKey)) {
+      return tr('vpn.wgClientBadPsk', '{label} has an invalid WireGuard preshared key (expected 44-character base64 key).', { label });
+    }
+    const allowed = (p.allowed || '0.0.0.0/0').split(',').map((x) => x.trim()).filter(Boolean);
+    for (const a of allowed) {
+      if (!isCidr4(a) && !isCidr6(a) && !isIpv4(a) && !isIpv6(a)) {
+        return tr('vpn.wgClientBadAllowed', '{label} has an invalid AllowedIPs entry "{v}".', { label, v: a });
+      }
+    }
+    if (p.endpoint) {
+      const cut = p.endpoint.lastIndexOf(':');
+      if (cut <= 0) {
+        return tr('vpn.wgClientBadEndpoint', '{label} Endpoint "{v}" must include host:port.', { label, v: p.endpoint });
+      }
+      const host = p.endpoint.slice(0, cut).replace(/^\[|\]$/g, '');
+      const port = p.endpoint.slice(cut + 1);
+      if (!host || !isHostnameOrIp(host) || !isIntIn(port, 1, 65535)) {
+        return tr('vpn.wgClientBadEndpointPort', '{label} Endpoint "{v}" has an invalid host or port (1–65535).', { label, v: p.endpoint });
+      }
+    }
+  }
+  return '';
+}
+
 export async function addWgClient(name: string, wgQuick: string, client: UbusClient = defaultUbusClient): Promise<void> {
   await requireWg(client);
   const cfg = parseWgQuick(wgQuick);
+  const cfgErr = wgClientConfigProblem(cfg);
+  if (cfgErr) throw new Error(cfgErr);
   const peers = cfg.peers.filter((p) => p.publicKey);
-  if (!cfg.privateKey || !peers.length) throw new Error(tr('vpn.notAValidWireguardConfig', 'Not a valid WireGuard config'));
   const allowedOf = (p: WgQuickPeer) => (p.allowed || '0.0.0.0/0').split(',').map((x) => x.trim()).filter(Boolean);
   // Other clients may share a range: many providers give every customer the same address.
   const bad = await tunnelRangeProblem([...cfg.addresses, ...peers.flatMap(allowedOf)], (n) => n.startsWith('vpnc_'), client);

@@ -7,6 +7,7 @@
   import { subnetParts } from '../../lib/validate';
   import { liveIpText, PROTO_LABEL, showPublicIpRow } from '../../lib/wanView';
   import Facts from '../Facts.svelte';
+  import Notice from '../Notice.svelte';
   import PrivateNumbers from '../PrivateNumbers.svelte';
   import Icon from '../Icon.svelte';
 
@@ -19,6 +20,7 @@
     busy: boolean;
     pingResult: string;
     pingOk: boolean | null;
+    pppoeError?: string;
     lookupPublicIp: () => void;
     onTest: () => void;
     onReconnect: () => void;
@@ -32,6 +34,7 @@
     busy,
     pingResult,
     pingOk,
+    pppoeError = '',
     lookupPublicIp,
     onTest,
     onReconnect
@@ -64,6 +67,9 @@
             <div class="m">{tr('wanLiveStatus.connectionType', 'Connection type')}</div>
           </div>
         </div>
+      {/if}
+      {#if pppoeError}
+        <Notice tone="warn" class="u-mb-12">{pppoeError}</Notice>
       {/if}
       <Facts pairs divided={!cfg.wanDisabled}>
         {#if showPublicIpRow(live, publicIp)}

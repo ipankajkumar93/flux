@@ -300,6 +300,8 @@
         busy={speedBusy}
         phase={speedPhase}
         error={speedError}
+        latestCpuPct={snap.results[0]?.cpuPct}
+        sqmActive={Boolean(snap.sqmActive)}
         httpFallback={snap.tools.http}
         onRunHttp={() => void triggerSpeedTest('http', '')}
       />

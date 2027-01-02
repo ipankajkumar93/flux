@@ -53,9 +53,7 @@
   });
 </script>
 
-{#if open}
-  <div class="nav-backdrop" role="presentation" onclick={onNavigate}></div>
-{/if}
+<div class="nav-backdrop" class:open role="presentation" aria-hidden={!open} onclick={onNavigate}></div>
 
 <nav bind:this={navEl} class="sidebar has-glider" class:open aria-label={tr('sidebar.mainNavigation', 'Main navigation')}>
   <span bind:this={gliderEl} class="nav-glider" aria-hidden="true"></span>

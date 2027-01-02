@@ -40,7 +40,10 @@ test.afterEach(() => {
 const says = (page: Page, text: string | RegExp) =>
   expect(page.locator('.toast-msg').filter({ hasText: text }).first()).toBeVisible({ timeout: 60_000 });
 const clientRow = (page: Page, mac: string) => main(page).locator('table.clients tbody tr').filter({ hasText: mac });
-const row = (page: Page, text: string) => main(page).locator('tr').filter({ hasText: text });
+const row = (page: Page, ip: string) =>
+  main(page)
+    .locator('tr')
+    .filter({ hasText: new RegExp(`${ip.replace(/\./g, '\\.')}(?!\\d)`) });
 const lines = (s: string) => s.split('\n').filter(Boolean);
 
 test('@mutate @bcnadm BCN-14 Clients of the access point: Refresh, Kick, Wake', async ({ page }) => {
@@ -133,12 +136,17 @@ test('@mutate @bcnadm BCN-19 Software of the access point: one package in and ou
     const release = sh(AP, '. /etc/openwrt_release; echo $DISTRIB_RELEASE');
     await expect(main(page)).toContainText(`Firmware · OpenWrt ${release}`);
     const flux = /^flux-(\d\S*) /m.exec(sh(AP, 'apk list --installed flux 2>/dev/null'))![1]!;
-    await main(page).getByRole('button', { name: 'Check for updates' }).click();
+    const checkBtn = main(page).getByRole('button', { name: 'Check for updates' });
+    const updateBtn = main(page).getByRole('button', { name: 'Check and Update' });
+    // ApSoftwareTab auto-checks the feed on mount and hides Check for updates until that check finishes.
+    await expect(checkBtn.or(updateBtn).first()).toBeVisible({ timeout: 120_000 });
+    if (await checkBtn.isVisible()) await checkBtn.click();
     await expect(main(page)).toContainText(`installed ${flux.replace(/-r\d+$/, '')}`, { timeout: 120_000 });
     const search = main(page).locator('#ap-pkg-search');
     const shown = () => main(page).locator('.tbl-desktop tbody tr');
     const installed = lines(sh(AP, 'apk list --installed 2>/dev/null'))
-      .map((l) => /^(\S+?)-(\d[^ ]*) /.exec(l)!)
+      // apk versions have no hyphen except "-rN", so "libnghttp2-14-1.70.0-r1" splits as libnghttp2-14 + 1.70.0-r1.
+      .map((l) => /^([a-z0-9][a-z0-9._+-]*?)-(\d[^\s-]*(?:-r\d+)?)(?:\s|$)/i.exec(l.trim())!)
       .map((m) => `${m[1]} ${m[2]}`)
       .sort();
     await expect(shown()).toHaveCount(Math.min(200, installed.length), { timeout: 60_000 });
@@ -212,10 +220,11 @@ test('@mutate @bcnadm BCN-20 Admin of the access point: name and password', asyn
   await openManage(page, 'admin');
   const host = main(page).locator('#ap-admin-host');
   const apply = main(page).getByRole('button', { name: 'Apply', exact: true });
+  await expect(host).toHaveValue(name0);
   for (const bad of ['two words', 'a_b.c', '-']) {
     await host.fill(bad);
     await apply.click();
-    await says(page, /[Hh]ostname/);
+    await says(page, /[Hh]ostname|letters, numbers and hyphens/);
     expect([uciGet(AP, 'system.@system[0].hostname'), kernel(), uciChanges(AP)], bad).toEqual([name0, name0, '']);
     await page.locator('.toast-x').first().click();
   }

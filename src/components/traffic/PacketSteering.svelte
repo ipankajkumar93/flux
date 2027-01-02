@@ -72,18 +72,23 @@
   </div>
 {:else if info}
   <div class="panel steer">
-    <div class="steer-row">
-      <h2>
-        {tr('steering.title', 'Packet Steering')}<Help
-          text={tr(
-            'steering.help',
-            'Decides which CPU cores handle network traffic. Automatic suits almost everyone. All cores can help when one core is the limit, for example with SQM or PPPoE on a fast line. Traffic that the hardware forwards by itself (hardware offloading) is not affected.'
-          )}
-        />
-      </h2>
-      <span class="statechip st-off">
-        {single ? tr('steering.oneCore', '1 core') : tr('steering.cores', '{n} cores', { n: info.cores })}
-      </span>
+    <div class="steer-main">
+      <div class="steer-copy">
+        <div class="steer-title">
+          <h2>
+            {tr('steering.title', 'Packet Steering')}<Help
+              text={tr(
+                'steering.help',
+                'Decides which CPU cores handle network traffic. Automatic suits almost everyone. All cores can help when one core is the limit, for example with SQM or PPPoE on a fast line. Traffic that the hardware forwards by itself (hardware offloading) is not affected.'
+              )}
+            />
+          </h2>
+          <span class="statechip st-off">
+            {single ? tr('steering.oneCore', '1 core') : tr('steering.cores', '{n} cores', { n: info.cores })}
+          </span>
+        </div>
+        <p class="hint" id="steer-note" role="status">{busy ? tr('common.applying', 'Applying…') : note}</p>
+      </div>
       <select
         aria-label={tr('steering.title', 'Packet Steering')}
         aria-describedby="steer-note"
@@ -94,7 +99,6 @@
         {#each single ? (['off'] as const) : info.choices as c (c)}<option value={c}>{LABEL[c]()}</option>{/each}
       </select>
     </div>
-    <p class="hint" id="steer-note" role="status">{busy ? tr('common.applying', 'Applying…') : note}</p>
   </div>
 {/if}
 
@@ -111,15 +115,35 @@
     flex-wrap: wrap;
     gap: 8px 12px;
   }
+  .steer-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+  }
+  .steer-copy {
+    min-width: 0;
+    flex: 1 1 220px;
+  }
+  .steer-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+  }
   h2 {
-    margin: 0 auto 0 0;
+    margin: 0;
     font-size: 15.5px;
   }
-  .steer-row select {
+  .steer-row h2 {
+    margin-right: auto;
+  }
+  .steer-main select {
     min-width: 0;
     max-width: 100%;
   }
   .hint {
-    margin: 8px 0 0;
+    margin: 6px 0 0;
   }
 </style>

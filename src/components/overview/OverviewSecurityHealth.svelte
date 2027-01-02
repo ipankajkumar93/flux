@@ -5,7 +5,7 @@
   import Help from '../Help.svelte';
   import type { HardwareTelemetry } from '../../lib/net';
   import type { DeviceControlSummary } from '../../lib/devices';
-  import { fleetAuditState } from '../../lib/audit';
+  import { fleetAuditState } from '../../lib/auditStore';
   import { scannedLabel } from '../../lib/configHealthView';
   import { doctorState, issueCounts } from '../../lib/doctor';
   import { meterTone } from '../../lib/overview';

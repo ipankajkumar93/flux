@@ -3,7 +3,6 @@
   import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import Topbar from './Topbar.svelte';
   import Sidebar from './Sidebar.svelte';
-  import CommandPalette from './CommandPalette.svelte';
   import Placeholder from '../screens/Placeholder.svelte';
   import NetworkMap from '../screens/NetworkMap.svelte';
   import Hub from '../screens/Hub.svelte';
@@ -22,13 +21,13 @@
   import { setHistoryPage } from '../lib/changeHistory';
   import Icon from './Icon.svelte';
   import { onMount, onDestroy, untrack } from 'svelte';
-  import { route, routeTab, routerReachable, httpWarnDismissed, inspectedDeviceMac, go, subPath } from '../lib/stores';
+  import { route, routeTab, routerReachable, httpWarnDismissed, inspectedDeviceMac, go, subPath, paletteOpen } from '../lib/stores';
   import { hasUnsavedChanges } from '../lib/unsaved';
   import { titles, HUBS, pageVisual } from '../lib/nav';
   import { plugins, loadPlugins } from '../lib/plugins';
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
-  import { runFleetConfigAudit } from '../lib/audit';
+  import { startFleetAudit } from '../lib/auditStore';
   import { confirmState, resumeKeepWindow, startRollbackConfirm } from '../lib/confirm';
   import { ensureRouterClockSynced } from '../lib/timeSync';
   import { call } from '../lib/ubus';
@@ -83,12 +82,21 @@
     }
   }
 
+  function onPaletteKey(e: KeyboardEvent) {
+    if (Palette || $confirmState.active) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      paletteOpen.set(true);
+    }
+  }
+
   onMount(() => {
     if (mainEl) {
       detachGliders = attachSegGliders(mainEl);
       detachPageIcons = attachPageHeadIcons(mainEl, resolvePageVisual);
     }
     window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('keydown', onPaletteKey);
     loadPlugins();
     probeCapabilities();
     resumeKeepWindow();
@@ -104,7 +112,7 @@
       void ensureRouterClockSynced({ readOnly: Boolean($session.readOnly), detectOnly: true }).then((res) => {
         if (res.status === 'needs_sync' || res.status === 'clock_suspect') toast(res.message, 'warning');
       });
-      void runFleetConfigAudit().catch(() => {});
+      void startFleetAudit();
     });
     if (typeof location !== 'undefined') {
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- read once at start, never shown
@@ -152,7 +160,10 @@
     deferredStart?.();
     stopAutoUpdate?.();
     stopCatchUp?.();
-    if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onBeforeUnload);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('keydown', onPaletteKey);
+    }
   });
 
   // Lazy-loaded screens keep the initial JS chunk small while supporting all
@@ -230,6 +241,19 @@
   let screenLoader = $derived(loaders[$route]);
   let activePlugin = $derived($plugins.find((p) => p.id === $route) || null);
 
+  // The command palette: loaded when first opened, keeping Shell under its gzip budget.
+  let Palette = $state<typeof import('./CommandPalette.svelte').default>();
+  $effect(() => {
+    if (!$paletteOpen || Palette) return;
+    import('./CommandPalette.svelte').then(
+      (m) => (Palette = m.default),
+      () => {
+        toast(tr('commandPalette.loadFailed', 'Could not open search. Reload the page.'), 'error');
+        paletteOpen.set(false);
+      }
+    );
+  });
+
   // The access point sign-in window: loaded when first needed, because most visits never open it.
   let SignInWindow = $state<typeof import('./ApSignInWindow.svelte').default>();
   $effect(() => {
@@ -304,7 +328,7 @@
   </main>
 </div>
 
-<CommandPalette />
+{#if Palette}<Palette />{/if}
 <ChangesBar />
 {#if DeviceDrawer}<DeviceDrawer />{/if}
 <BackToTop target={mainEl} />

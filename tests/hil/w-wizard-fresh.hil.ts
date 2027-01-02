@@ -5,14 +5,18 @@
 // The UI under test is served from this computer, so nothing is installed on the router:
 //   APP_VERSION=<x> VITE_MOCK=false npx vite build --outDir <dir>
 //   ROUTER=192.168.1.2 npx vite preview --outDir <dir> --port 5199 --strictPort
-//   HIL_WZF_IP=192.168.1.2 HIL_WZF_UI=http://localhost:5199/ npm run hil -- w-wizard-fresh --project desktop
+//   HIL_WZF_UI=http://localhost:5199/ npm run hil -- w-wizard-fresh --project desktop
+// Without HIL_WZF_UI the page on the router itself is used.
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { changedConfigs, configSnapshot, runningAps, sh, shIn, trySh, uciChanges, uciGet, waitFor } from './lib/router';
 import { keepChanges, openRoute, pageNotices, watchErrors } from './lib/ui';
+import { FRESH_WAN, closeFreshLine, openFreshLine } from './lib/ispForFresh';
+import { proof } from './lib/proof';
+import { probeWifi } from './lib/wifiClient';
 
-const IP = process.env.HIL_WZF_IP ?? '';
-const UI = process.env.HIL_WZF_UI ?? '';
+const IP = process.env.HIL_WZF_IP ?? '192.168.1.2';
+const UI = process.env.HIL_WZF_UI ?? `https://${IP}/flux/`;
 const LISTENER = process.env.HIL_GW ?? '192.168.1.1';
 const SHOTS = 'tests/hil/.results/wizard-fresh';
 const WIFI = { ssid: 'FluxHIL-Fresh', key: 'Fresh-Wifi#2026' };
@@ -20,7 +24,7 @@ const PPP = { user: 'hil-user@example.invalid', pass: 'hil-ppp-Pass1' };
 const TMP_PW = 'FluxHil-Tmp#2026x';
 
 test.describe.configure({ mode: 'serial' });
-test.skip(!IP || !UI, 'needs HIL_WZF_IP and HIL_WZF_UI');
+test.skip(() => !['', 'standalone'].includes(uciGet(IP, 'flux.mesh.role')), 'R2 must be out of the mesh (standalone)');
 
 let start: Record<string, string> = {};
 let fresh: Record<string, string> = {};
@@ -56,7 +60,7 @@ function putBack(want: Record<string, string>) {
 const rootPw = () => sh(IP, `awk -F: '$1=="root"{print ($2==""?"empty":"set")}' /etc/shadow`);
 
 test.beforeAll(() => {
-  if (!IP || !UI) return;
+  if (!['', 'standalone'].includes(uciGet(IP, 'flux.mesh.role'))) return;
   test.setTimeout(300_000);
   mkdirSync(SHOTS, { recursive: true });
   expect(uciChanges(IP), 'nothing staged').toBe('');
@@ -157,10 +161,24 @@ async function fillFresh(page: Page, shots = false) {
 const save = (page: Page) => main(page).getByRole('button', { name: 'Save & Apply' }).click();
 const dialog = (page: Page) => page.locator('[role="dialog"][aria-labelledby="ca-title"]');
 
-test('@mutate @wzf WZ6a clean flash: every band is off and no Wi-Fi is on the air', () => {
+test('@mutate @wzf WZ6a clean flash: every band is off and no Wi-Fi is on the air', async ({ page }) => {
   expect(fresh.wireless).toMatch(/option disabled '1'/);
   expect(fresh.wireless).toMatch(/option ssid 'OpenWrt'/);
   expect(runningAps(IP)).toBe('');
+  await open(page);
+  await expect(main(page).getByRole('textbox', { name: 'Hostname' })).toHaveValue('OpenWrt');
+  await expect(main(page).getByLabel('New admin password')).toHaveValue('');
+  expect(rootPw()).toBe('empty');
+  await next(page, /Next: Internet/).click();
+  await next(page, /Next: Wi-Fi/).click();
+  await expect(main(page)).toContainText('All Wi-Fi bands are off now');
+  await expect(wifiSwitch(page)).toBeVisible();
+  proof('WZ6', 'with every band off the wizard offers to turn Wi-Fi on', 'Gateway');
+  proof(
+    'WIZ-01',
+    'on an empty router the wizard starts with Wi-Fi off, the default name and no password',
+    'Standalone'
+  );
 });
 
 test('@mutate @wzf WZ6b Revert now: every config file is as before and Wi-Fi is off again', async ({ page }) => {
@@ -174,6 +192,7 @@ test('@mutate @wzf WZ6b Revert now: every config file is as before and Wi-Fi is 
     true
   );
   expect(await waitFor(() => runningAps(IP) === '', 60_000), 'no Wi-Fi on the air').toBe(true);
+  proof('WZ6', 'Revert now turns them off again', 'Gateway');
   expect(uciChanges(IP)).toBe('');
 });
 
@@ -209,6 +228,14 @@ test('@mutate @wzf WZ6c Keep: name, time zone, PPPoE and Wi-Fi on every band are
   }, 90_000);
   console.log(`WZ6c on the air: ${JSON.stringify(aps)}`);
   expect(aps, 'both bands broadcast').toHaveLength(2);
+  for (const s of ['default_radio0', 'default_radio1'])
+    expect([uciGet(IP, `wireless.${s}.ssid`), uciGet(IP, `wireless.${s}.key`) === WIFI.key]).toEqual([WIFI.ssid, true]);
+  proof('WZ6', 'the chosen bands are on with name, password and country', 'Gateway');
+  proof(
+    'WIZ-01',
+    'after Save & Apply and Keep: name, time zone, country, internet and both Wi-Fi bands are as entered',
+    'Standalone'
+  );
   const heard = await waitFor(
     () =>
       (trySh(LISTENER, 'iw dev phy0-ap0 scan ap-force 2>/dev/null | grep -c "SSID: ' + WIFI.ssid + '"; true', 40_000) ??
@@ -217,6 +244,12 @@ test('@mutate @wzf WZ6c Keep: name, time zone, PPPoE and Wi-Fi on every band are
     5000
   );
   expect(heard, 'the other router hears it').toBe(true);
+  const bssid = sh(IP, 'cat /sys/class/net/phy0-ap0/address');
+  // R2 hands out no addresses in this lab, so the client only joins.
+  const join = probeWifi(LISTENER, 'phy0', WIFI.ssid, WIFI.key, 'psk', false, bssid);
+  expect(join.joined, join.detail).toBe(true);
+  expect(probeWifi(LISTENER, 'phy0', WIFI.ssid, 'not-the-password', 'psk', false, bssid).joined).toBe(false);
+  proof('WIZ-01', 'a client joins the new Wi-Fi with the new password', 'Standalone');
   await page.waitForTimeout(20_000); // the broadcast check may still speak
   const bad = await page
     .locator('.toast')
@@ -227,6 +260,9 @@ test('@mutate @wzf WZ6c Keep: name, time zone, PPPoE and Wi-Fi on every band are
 });
 
 test('@mutate @wzf WZ6d a second run changes nothing, and has no Wi-Fi switch', async ({ page }) => {
+  await open(page);
+  await expect(main(page).getByRole('textbox', { name: 'Hostname' })).toHaveValue('Flux-Fresh');
+  await expect(main(page).locator('select').first()).toHaveValue('Asia/Kolkata');
   const before = configSnapshot(IP);
   await open(page);
   await next(page, /Next: Internet/).click();
@@ -234,12 +270,43 @@ test('@mutate @wzf WZ6d a second run changes nothing, and has no Wi-Fi switch', 
   await next(page, /Next: Wi-Fi/).click();
   await expect(next(page, /Next: Review/)).toBeEnabled();
   await expect(wifiSwitch(page)).toHaveCount(0);
+  await expect(main(page).getByRole('textbox', { name: 'Wi-Fi name (SSID)' })).toHaveValue(WIFI.ssid);
+  proof('WIZ-04', "run again it starts with the router's own values, not with defaults", 'Standalone');
   await next(page, /Next: Review/).click();
   await save(page);
   await expect(page.locator('.toast').filter({ hasText: /Nothing to change/ })).toBeVisible({ timeout: 60_000 });
   expect(changedConfigs(before, configSnapshot(IP))).toEqual([]);
+  proof('WIZ-04', 'a second run without a change says that there is nothing to change', 'Standalone');
 });
 
+test('@mutate @wzf WZ6g a band that does not start is named', async ({ page }) => {
+  // The channel does not exist: the 5 GHz radio cannot start with it.
+  sh(
+    IP,
+    'uci set wireless.radio1.channel=61; for r in radio0 radio1; do uci set wireless.$r.disabled=1; done; uci commit wireless; wifi reload'
+  );
+  expect(await waitFor(() => runningAps(IP) === '', 60_000)).toBe(true);
+  const before = configSnapshot(IP);
+  await open(page);
+  await next(page, /Next: Internet/).click();
+  await next(page, /Next: Wi-Fi/).click();
+  if (!(await wifiSwitch(page).isChecked())) await main(page).locator('label.toggle').click();
+  await main(page).getByRole('button', { name: 'Unified Wi-Fi', exact: true }).click();
+  await next(page, /Next: Review/).click();
+  await save(page);
+  await expect(dialog(page)).toBeVisible({ timeout: 120_000 });
+  const named = page
+    .locator('.toast')
+    .filter({ hasText: /did not start|not broadcasting/ })
+    .first();
+  await expect(named).toBeVisible({ timeout: 90_000 });
+  await expect(named).toContainText('5 GHz');
+  await expect(named).not.toContainText('2.4 GHz');
+  proof('WZ6', 'a band that does not start is named', 'Gateway');
+  await dialog(page).getByRole('button', { name: 'Revert now' }).click();
+  await expect(dialog(page)).toBeHidden({ timeout: 120_000 });
+  expect(await waitFor(() => changedConfigs(before, configSnapshot(IP)).length === 0, 60_000)).toBe(true);
+});
 test('@mutate @wzf WZ6e Wi-Fi turned off by its owner stays off; one band can be turned on alone, PPPoE back to DHCP', async ({
   page
 }) => {
@@ -297,6 +364,7 @@ test('@mutate @wzf WZ6f the admin password: the router takes it and refuses a bl
     ).text();
   expect(await login(TMP_PW)).toContain('ubus_rpc_session');
   expect(await login('')).not.toContain('ubus_rpc_session');
+  proof('WIZ-01', 'the next sign-in needs the new password; an empty one is refused', 'Standalone');
   // By the lab key when the router has it, else by the router's own timer.
   trySh(IP, 'passwd -d root >/dev/null 2>&1; true', 10_000);
   expect(
@@ -308,4 +376,44 @@ test('@mutate @wzf WZ6f the admin password: the router takes it and refuses a bl
     'the password is gone'
   ).toBe(true);
   expect(await login('')).toContain('ubus_rpc_session');
+});
+
+test('@mutate @wzf WZ6h a new router whose provider gives the address by DHCP is online after the wizard', async ({
+  page
+}) => {
+  // The kept LAN address may point to the Gateway: a new router has no such way out.
+  putBack(fresh);
+  openFreshLine();
+  try {
+    sh(
+      IP,
+      `uci set network.wan.device=${FRESH_WAN}; uci -q delete network.lan.gateway; uci -q delete network.lan.dns; uci commit network; /etc/init.d/network reload; sleep 3; ifdown wan`
+    );
+    const online = () => trySh(IP, 'ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1 && echo ok', 20_000) === 'ok';
+    expect(online(), 'no internet before the wizard').toBe(false);
+    await open(page);
+    const m = main(page);
+    await m.getByRole('textbox', { name: 'Hostname' }).fill('Flux-Fresh');
+    await next(page, /Next: Internet/).click();
+    await expect(m.locator('select').first()).toHaveValue('dhcp');
+    await next(page, /Next: Wi-Fi/).click();
+    await m.getByLabel('Country / region').selectOption('IN');
+    await m.locator('.form-row').filter({ hasText: 'Wi-Fi name (SSID)' }).locator('input').fill(WIFI.ssid);
+    await m.locator('.form-row').filter({ hasText: 'Wi-Fi password' }).locator('input').fill(WIFI.key);
+    await next(page, /Next: Review/).click();
+    await save(page);
+    await keepChanges(page, 120_000);
+    sh(IP, 'ifup wan');
+    expect(await waitFor(online, 90_000, 3000), 'the internet answers').toBe(true);
+    const wan = sh(IP, 'ubus call network.interface.wan status');
+    expect(wan, 'over the line of the provider').toMatch(/"address": "203\.0\.113\.\d+"/);
+    expect(sh(IP, 'ip route get 1.1.1.1')).toContain(`dev ${FRESH_WAN}`);
+    expect(await waitFor(() => trySh(IP, 'nslookup openwrt.org >/dev/null 2>&1 && echo ok') === 'ok', 30_000)).toBe(
+      true
+    );
+    proof('WIZ-01', 'the router is online', 'Standalone');
+  } finally {
+    putBack(fresh);
+    closeFreshLine();
+  }
 });

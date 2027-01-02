@@ -80,8 +80,8 @@
     <div class="panel-b">
       {#if data.mode !== 'off'}
         <Facts class="u-mb-14">
-          <dt>{data.mode === 'balance' ? tr('dualWan.uplinkA', 'Uplink A') : tr('dualWan.primary', 'Primary')}</dt><dd>{data.primary || '—'}</dd>
-          <dt>{data.mode === 'balance' ? tr('dualWan.uplinkB', 'Uplink B') : tr('dualWan.backup', 'Backup')}</dt><dd>{data.backup || '—'}</dd>
+          <dt>{data.mode === 'balance' ? tr('dualWan.uplinkA', 'Uplink A') : tr('dualWan.primary', 'Primary')}</dt><dd>{data.primary || '—'}{#if data.activeLine === data.primary} <span class="statechip st-ok">{tr('dualWan.inUse', 'In use')}</span>{:else if data.lineStatus?.[data.primary] === 'offline'} <span class="statechip st-paused">{tr('common.offline', 'Offline')}</span>{/if}</dd>
+          <dt>{data.mode === 'balance' ? tr('dualWan.uplinkB', 'Uplink B') : tr('dualWan.backup', 'Backup')}</dt><dd>{data.backup || '—'}{#if data.activeLine === data.backup} <span class="statechip st-ok">{tr('dualWan.inUse', 'In use')}</span>{:else if data.lineStatus?.[data.backup] === 'offline'} <span class="statechip st-paused">{tr('common.offline', 'Offline')}</span>{/if}</dd>
           <dt>{tr('dualWan.healthCheck', 'Health check')}</dt><dd class="quiet">{tr('dualWan.pingsViaMwan3', 'Pings {v} via mwan3', { v: data.trackIps.split(/\s+/).filter(Boolean).join(' & ') })}</dd>
         </Facts>
       {/if}
@@ -103,12 +103,14 @@
 
       {#if data.candidates.length < 2}
         <p class="hint u-m-0-0-4">{tr('dualWan.onlyOneInternetTypeInterface', 'Only one internet-type interface is configured. Add a second WAN (for example a USB modem or a second port) on the Internet screen first.')}</p>
+      {:else if data.candidates.filter((c) => c.up).length < 2}
+        <p class="hint u-m-0-0-4">{tr('dualWan.onlyOneConnectionWorking', 'Only one internet connection is online right now. Dual WAN needs a second working connection to fail over or balance load.')}</p>
       {/if}
 
       <div class="form-actions"><button class="btn primary" onclick={() => apply()} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}</button></div>
     </div>
   </div>
-  <details class="adv u-max-w-720"><summary>{tr('common.advancedDetails', 'Advanced details')}</summary><div class="advb">{tr('dualWan.writesAClean', 'Writes a clean')} <span class="mono">{tr('dualWan.mwan3', 'mwan3')}</span> {tr('dualWan.configIn', 'config in')} <span class="mono">/etc/config/mwan3</span>{tr('dualWan.twoTracked', ': two tracked')} <span class="mono">{tr('dualWan.interface', 'interface')}</span>{tr('dualWan.sPingHealthCheckTwo', 's (ping health check), two')} <span class="mono">{tr('dualWan.member', 'member')}</span>{tr('dualWan.sEqualMetricBalanceStepped', 's (equal metric = balance, stepped = failover), one')} <span class="mono">{tr('dualWan.policy', 'policy')}</span> {tr('dualWan.andACatchAll', 'and a catch-all')} <span class="mono">{tr('dualWan.rule', 'rule')}</span>{tr('dualWan.applyingRewritesTheseSections', '. Applying rewrites these sections.')}</div></details>
+  <details class="adv u-max-w-720"><summary>{tr('common.advancedDetails', 'Advanced details')}</summary><div class="advb">{tr('dualWan.writesAClean', 'Writes a clean')} <span class="mono">{tr('dualWan.mwan3', 'mwan3')}</span> {tr('dualWan.configIn', 'config in')} <span class="mono">/etc/config/mwan3</span>{tr('dualWan.twoTracked', ': two tracked')} <span class="mono">{tr('dualWan.interface', 'interface')}</span>{tr('dualWan.sPingHealthCheckTwo', 's (ping health check), two')} <span class="mono">{tr('dualWan.member', 'member')}</span>{tr('dualWan.sEqualMetricBalanceStepped', 's (equal metric = balance, stepped = failover), one')} <span class="mono">{tr('dualWan.policy', 'policy')}</span> {tr('dualWan.andACatchAll', 'and a catch-all')} <span class="mono">{tr('dualWan.rule', 'rule')}</span>{tr('dualWan.applyingRewritesTheseSections', '. Applying rewrites these sections. Health checks ping every 5 s (2 s timeout); a line is treated as down after 3 missed replies (~25–30 s) and back up after 3 replies (~25–30 s).')}</div></details>
   <LuciMap maxWidth="720px" rows={[
     { what: 'Failover / load-balance mode & primary / backup WAN interfaces', luci: 'Network → MultiWAN Manager → Interface / Member / Policy / Rule (status: Status → MultiWAN Manager)', config: '/etc/config/mwan3' }
   ]} />

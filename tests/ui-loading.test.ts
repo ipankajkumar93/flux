@@ -47,7 +47,7 @@ test('login only needs the small entry; Shell is lazy and prefetched while the f
 
 test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch on intent', () => {
   const shell = read('src/components/Shell.svelte');
-  assert.match(shell, /deferredStart = whenSettled\(\(\) => \{[\s\S]*startAutoUpdateLoop\(\)[\s\S]*runFleetConfigAudit\(\)/);
+  assert.match(shell, /deferredStart = whenSettled\(\(\) => \{[\s\S]*startAutoUpdateLoop\(\)[\s\S]*startFleetAudit\(\)/);
   assert.match(shell, /deferredStart\?\.\(\);/, 'cancelled on destroy');
   assert.match(shell, /<LazyScreen id=\{\$route\} loader=\{screenLoader\} \/>/);
   // Hub tab changes close it too, and the Device Inspector closes with it.

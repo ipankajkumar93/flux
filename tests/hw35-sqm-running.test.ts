@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMockRouter } from './helpers/mockRouter';
-import { SQM_RUNNER, loadQos, sqmStateFile } from '../src/lib/qos';
+import { SQM_HIGH_MBPS, SQM_RUNNER, loadQos, sqmMatchesWan, sqmStateFile } from '../src/lib/qos';
+import { readSource } from './helpers/source';
 
 const SQM = { q1: { '.type': 'queue', enabled: '1', interface: 'phy1-sta0', download: '30000', upload: '20000', script: 'piece_of_cake.qos', qdisc: 'cake' } };
 
@@ -43,4 +44,31 @@ test('HW-36: a leftover /etc/config/sqm without sqm-scripts reads as not install
   } finally {
     r.restore();
   }
+});
+
+test('HW-190/HW-191: SQM on another interface than WAN is not reported running; high-rate threshold exported', async () => {
+  assert.equal(sqmMatchesWan('lan4', 'phy1-sta0'), false);
+  assert.equal(sqmMatchesWan('phy1-sta0', 'phy1-sta0'), true);
+  assert.equal(sqmMatchesWan('lan4', ''), true);
+  assert.equal(SQM_HIGH_MBPS, 1000);
+  const wrongDev = createMockRouter({
+    uci: { sqm: { q1: { ...SQM.q1, interface: 'lan4' } } },
+    stats: { [SQM_RUNNER]: { type: 'file' }, [sqmStateFile('lan4')]: { type: 'file' } },
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [{ interface: 'wwan', up: true, l3_device: 'phy1-sta0', route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.0.1' }] }]
+      }),
+      'rc.list': () => ({ sqm: { start: 50, enabled: true, running: false } })
+    }
+  });
+  try {
+    const st = await loadQos();
+    assert.equal(st.wanDevice, 'phy1-sta0');
+    assert.equal(st.running, false, 'shaping lan4 while WAN is phy1-sta0 must not report running');
+  } finally {
+    wrongDev.restore();
+  }
+  const ui = readSource('src/screens/Qos.svelte');
+  assert.match(ui, /sqmMatchesWan\(/);
+  assert.match(ui, /SQM_HIGH_MBPS/);
 });

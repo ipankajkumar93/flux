@@ -160,11 +160,14 @@ test('Local Network: raw VLAN editor gone, read-only port map + link to Network 
 test('wizard: 3 steps, no discard on backdrop tap, Next blocked by the current step errors', () => {
   const w = readWizard();
   assert.match(w, /const STEPS = \['Purpose', 'Connect', 'Review'\] as const;/);
-  assert.match(w, /<div class="sw-backdrop" role="presentation" use:portal>/);
+  assert.match(w, /<div class="sw-backdrop" role="presentation" use:portal use:closing>/);
   assert.match(w, /disabled=\{stepErrors\.length > 0\}\s*title=\{stepErrors\[0\] \|\| ''\}\s*onclick=\{\(\) => step\+\+\}/);
   // Why Next is disabled is visible next to it (the list itself is below the fold).
   assert.match(w, /class="btn ghost sw-why"/);
   assert.match(w, /things to fix/);
+  // The button scrolls to the list: the class it looks for is on it.
+  assert.match(w, /querySelector\('\.sw-errors'\)/);
+  assert.match(w, /<Notice class="[^"]*\bsw-errors\b/);
   assert.match(w, /<summary>Network settings \(VLAN, IP range, DHCP\)/);
   assert.match(w, /<summary>Access rules/);
   assert.match(w, /bridgeDevice: \w+\.inventory\.vlanNetdev/);

@@ -19,12 +19,12 @@
     getWanLive,
     type WanCfg
   } from '../lib/wan';
-  import { cachedPublicIp, getDevices, getPublicIp, isPrivateIp, type WanStatus } from '../lib/net';
+  import { cachedPublicIp, getDevices, getLog, getPublicIp, isPrivateIp, type WanStatus } from '../lib/net';
   import { getExternalConflictWarning } from '../lib/uciTx';
   import { toast } from '../lib/toast';
   import { go, session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
-  import { pingText, wanDiff, wanLuciRows, type DiffRow } from '../lib/wanView';
+  import { mtuWarning, pingText, pppoeFailureReason, wanDiff, wanLuciRows, type DiffRow } from '../lib/wanView';
   import { applyWanRun } from '../lib/wanRun';
   import Notice from '../components/Notice.svelte';
 
@@ -42,6 +42,7 @@
   }
   let wanClash = $state('');
   let wanDevices = $state<string[]>([]);
+  let pppoeError = $state('');
   let orig = $state('');
   let reviewOpen = $state(false);
   let reviewRows = $state<DiffRow[]>([]);
@@ -82,7 +83,12 @@
         devs.map((d) => d.name).filter((n) => n && n !== 'lo'),
         c.device
       );
+      const nextPppoeError =
+        c.proto === 'pppoe' && lv && !lv.up
+          ? pppoeFailureReason(await getLog(80).catch(() => []))
+          : '';
       live = lv;
+      pppoeError = nextPppoeError;
       if (lv?.up && isPrivateIp(lv.ipv4)) {
         // Only reuse an explicit lookup; never contact a third-party service automatically.
         publicIp = cachedPublicIp() ?? publicIp;
@@ -104,7 +110,37 @@
   $effect(() => {
     void load();
   });
+  // Keep live connection status current while the page is open without touching unsaved form edits (HW-182).
+  $effect(() => {
+    if (loading || error || !cfg) return;
+    let inFlight = false;
+    const timer = setInterval(() => {
+      if (document.hidden || busy || inFlight) return;
+      inFlight = true;
+      void getWanLive()
+        .then(async (lv) => {
+          const prevUp = live?.up;
+          live = lv;
+          if (lv.up && isPrivateIp(lv.ipv4)) {
+            publicIp = cachedPublicIp() ?? publicIp;
+          } else {
+            publicIp = null;
+          }
+          if (cfg?.proto === 'pppoe' && !lv.up) {
+            if (prevUp !== false) pppoeError = pppoeFailureReason(await getLog(80).catch(() => []));
+          } else if (pppoeError) {
+            pppoeError = '';
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
+    }, POLL_MS.wanStatus);
+    return () => clearInterval(timer);
+  });
   const dirty = $derived(cfg ? JSON.stringify(cfg) !== orig : false);
+  const mtuNote = $derived(cfg ? mtuWarning(cfg.mtu) : '');
 
   async function apply(): Promise<boolean> {
     if (!cfg) return false;
@@ -208,6 +244,7 @@
     {busy}
     {pingResult}
     {pingOk}
+    {pppoeError}
     {lookupPublicIp}
     onTest={runTest}
     onReconnect={doReconnect}
@@ -254,6 +291,7 @@
       <dt>{d.label}</dt><dd><span class="was">{d.before}</span> → {d.after}</dd>
     {/each}
   </Facts>
+  {#if mtuNote}<Notice tone="warn" class="u-mb-10">{mtuNote}</Notice>{/if}
   {#if reviewWarning}<Notice>{reviewWarning}</Notice>{/if}
   <p class="hint u-m-0">
     {tr('wan.theInternetConnectionRestartsIf', 'The internet connection restarts. If the router becomes unreachable, it restores the previous settings automatically.')}

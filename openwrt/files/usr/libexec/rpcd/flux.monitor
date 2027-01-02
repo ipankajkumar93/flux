@@ -107,8 +107,79 @@ append_capped_jsonl() {
 	fi
 	if [ "$(uci -q get flux.monitor.persist_flash 2>/dev/null)" = "1" ]; then
 		mkdir -p /etc/flux 2>/dev/null
-		tail -n "${max_flash}" "${ram}" > "${flash}.tmp" 2>/dev/null && mv "${flash}.tmp" "${flash}" 2>/dev/null
+		if tail -n "${max_flash}" "${ram}" > "${flash}.tmp" 2>/dev/null; then
+			mv "${flash}.tmp" "${flash}" 2>/dev/null || rm -f "${flash}.tmp" 2>/dev/null
+		else
+			rm -f "${flash}.tmp" 2>/dev/null
+		fi
 	fi
+}
+
+read_cpu_sample() {
+	awk '/^cpu /{t=0; for(i=2;i<=NF;i++) t+=$i; print t, $5+$6; exit}' /proc/stat 2>/dev/null || true
+}
+
+calc_cpu_pct() {
+	awk -v a="${1:-0}" -v ai="${2:-0}" -v b="${3:-0}" -v bi="${4:-0}" '
+		BEGIN { dt=b-a; di=bi-ai; if (dt>0 && di>=0 && di<=dt) printf "%d", int(((dt-di)*100)/dt + 0.5); else print 0 }' 2>/dev/null || echo 0
+}
+
+active_wan_iface() {
+	local dev iface=""
+	dev="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev" && i+1<=NF){print $(i+1); exit}}')"
+	if [ -n "${dev}" ]; then
+		iface="$(ubus call network.interface dump 2>/dev/null | WAN_DEV="${dev}" ucode -e '
+			import { stdin } from "fs";
+			let d = getenv("WAN_DEV") || "";
+			try {
+				let j = json(stdin.read("all") || "{}");
+				let ifs = j.interface || [];
+				// Prefer the up non-"none" interface that owns the IPv4 default route on dev (skips proto=none aliases on the same netdev).
+				for (let it in ifs) {
+					if (it.up && it.proto != "none" && (it.l3_device == d || it.device == d)) {
+						for (let r in (it.route || [])) {
+							if (r.target == "0.0.0.0" && +r.mask == 0) { print(it.interface || ""); exit(0); }
+						}
+					}
+				}
+				for (let it in ifs) {
+					if (it.up && it.proto != "none" && it.l3_device == d) { print(it.interface || ""); exit(0); }
+				}
+				for (let it in ifs) {
+					if (it.up && (it.l3_device == d || it.device == d)) { print(it.interface || ""); exit(0); }
+				}
+			} catch (e) {}
+		' 2>/dev/null || true)"
+	fi
+	[ -n "${iface}" ] || iface="${dev}"
+	case "${iface}" in
+		""|*[!A-Za-z0-9._@-]*) printf '' ;;
+		*) printf '%.32s' "${iface}" ;;
+	esac
+}
+
+sqm_active() {
+	ls /var/run/sqm/*.state >/dev/null 2>&1 && echo 1 || echo 0
+}
+
+format_http_err() {
+	local srv="$1" raw="$2"
+	case "${raw}" in
+		*"(6)"*|*"Could not resolve"*|*"bad address"*|*"Name does not resolve"*)
+			printf 'Could not resolve %s (check your internet connection and DNS).' "${srv}" ;;
+		*"(7)"*|*"Failed to connect"*|*"Connection refused"*|*"Network is unreachable"*|*"Host is unreachable"*)
+			printf 'Could not reach %s over HTTPS (no internet connection or server blocked).' "${srv}" ;;
+		*"(28)"*|*"timed out"*|*"Operation timed out"*|*"Timeout"*)
+			printf 'Timed out waiting for %s over HTTPS (connection may be blocked or offline).' "${srv}" ;;
+		*"(35)"*|*"(60)"*|*"SSL"*|*"TLS"*|*"certificate"*)
+			printf 'Could not establish a secure HTTPS connection to %s.' "${srv}" ;;
+		*"curl:"*|*"uclient-fetch:"*)
+			printf 'Could not reach %s over HTTPS (check internet connection or firewall).' "${srv}" ;;
+		"")
+			printf 'Could not reach %s over HTTPS (check internet connection, DNS, or install curl).' "${srv}" ;;
+		*)
+			printf '%s' "${raw}" ;;
+	esac
 }
 
 prime_from_flash() {
@@ -284,6 +355,7 @@ emit_capabilities() {
 	EOF
 	json_close_object
 	json_add_string offload "$(offload_state)"
+	json_add_boolean sqmActive "$(sqm_active)"
 	json_dump
 }
 
@@ -359,7 +431,7 @@ emit_status() {
 			down_since="${ptime:-0}"
 		fi
 	fi
-	printf '{"available":true,"probeDown":%s,"probeDownSince":%s,"events":%s,"results":%s,"job":%s}\n' \
+	printf '{"available":true,"eventsOrdered":true,"probeDown":%s,"probeDownSince":%s,"events":%s,"results":%s,"job":%s}\n' \
 		"${is_down}" "${down_since}" "${wan_arr}" "${spd_arr}" "${job_json}"
 }
 
@@ -494,10 +566,14 @@ run_http_worker() {
 
 	local dn_url="https://speed.cloudflare.com/__down?bytes=10000000"
 	local up_url="https://speed.cloudflare.com/__up"
-	local down_mbps="0" up_mbps="0" ping_ms="0"
+	local down_mbps="0" up_mbps="0" ping_ms="0" cpu_t0=0 cpu_i0=0 cpu_t1=0 cpu_i1=0 cpu_pct=0 wan_if=""
 	local up_tmp="/tmp/flux-sp-up.$$"
 	local err_tmp="/tmp/flux-sp-err.$$"
 
+	wan_if="$(active_wan_iface)"
+	read -r cpu_t0 cpu_i0 <<EOF
+$(read_cpu_sample)
+EOF
 	write_job_state true "Measuring download (${srv})…" true ""
 	if printf '%s' "${http_bin}" | grep -q 'curl'; then
 		local c_dn
@@ -516,10 +592,10 @@ run_http_worker() {
 	fi
 
 	if [ "${down_mbps}" = "0" ] || [ "${down_mbps}" = "0.00" ]; then
-		local errmsg
-		errmsg="$(grep -viE '^Downloading ' "${err_tmp}" 2>/dev/null | awk 'NF{l=$0} END{print l}' || true)"
+		local raw_err errmsg
+		raw_err="$(grep -viE '^Downloading ' "${err_tmp}" 2>/dev/null | awk 'NF{l=$0} END{print l}' || true)"
 		rm -f "${err_tmp}" "${up_tmp}" 2>/dev/null
-		[ -n "${errmsg}" ] || errmsg="Could not reach ${srv} over HTTPS (check WAN connection, DNS, or install curl)."
+		errmsg="$(format_http_err "${srv}" "${raw_err}")"
 		write_job_state false "Failed" false "${errmsg}"
 		return 1
 	fi
@@ -533,16 +609,21 @@ run_http_worker() {
 		c_up="$(run_timed 18 "${http_bin}" "$@" "${up_url}" 2>/dev/null || true)"
 		up_mbps="$(awk -v v="${c_up}" 'BEGIN{if(v+0>0) printf "%.2f", (v*8)/1e6; else print "0"}')"
 	fi
+	read -r cpu_t1 cpu_i1 <<EOF
+$(read_cpu_sample)
+EOF
+	cpu_pct="$(calc_cpu_pct "${cpu_t0}" "${cpu_i0}" "${cpu_t1}" "${cpu_i1}")"
 	rm -f "${up_tmp}" "${err_tmp}" 2>/dev/null
 
 	write_job_state true "Measuring latency…" true ""
 	ping_ms="$(run_ping 3 3 1.1.1.1 | awk -F'/' '/round-trip|rtt/{print $4}' | awk '{print $1}')"
 	[ -n "${ping_ms}" ] || ping_ms="0"
 
-	local now_ts line
+	local now_ts line iface_part=""
+	[ -n "${wan_if}" ] && iface_part="$(printf ',"iface":"%s"' "${wan_if}")"
 	now_ts="$(date +%s 2>/dev/null || echo 0)"
-	line="$(printf '{"ts":%s,"backend":"http","server":"%s","downMbps":%s,"upMbps":%s,"pingMs":%s,"loadedPingMs":0}' \
-		"${now_ts}" "${srv}" "${down_mbps}" "${up_mbps}" "${ping_ms}")"
+	line="$(printf '{"ts":%s,"backend":"http","server":"%s","downMbps":%s,"upMbps":%s,"pingMs":%s,"loadedPingMs":0,"cpuPct":%s%s}' \
+		"${now_ts}" "${srv}" "${down_mbps}" "${up_mbps}" "${ping_ms}" "${cpu_pct:-0}" "${iface_part}")"
 	append_capped_jsonl "${RAM_SPEED}" "${FLASH_SPEED}" "${line}" 50 50
 	_record_probe_up_if_open "${srv}" "${now_ts}" "${ping_ms:-0}"
 	write_job_state false "Complete" true "" "${line}"
@@ -553,8 +634,12 @@ speedtest_worker() {
 	local chosen="$1" req_server="$2" np="$3" ip="$4" cli="$5" http_bin="$6" auto_mode="$7"
 	trap 'rm -rf "${SPEED_LOCK}" /tmp/flux-sp-up.$$ /tmp/flux-sp-err.$$ 2>/dev/null || true' EXIT
 
-	local now_ts down_mbps="0" up_mbps="0" ping_ms="0" loaded_ms="0" server_lbl="auto" last_err=""
+	local now_ts down_mbps="0" up_mbps="0" ping_ms="0" loaded_ms="0" server_lbl="auto" last_err="" cpu_t0=0 cpu_i0=0 cpu_t1=0 cpu_i1=0 cpu_pct=0 wan_if=""
 	now_ts="$(date +%s 2>/dev/null || echo 0)"
+	wan_if="$(active_wan_iface)"
+	read -r cpu_t0 cpu_i0 <<EOF
+$(read_cpu_sample)
+EOF
 
 	if [ "${chosen}" = "netperf" ]; then
 		# HW-45 (VERIFIED 25.12.7, speedtest-netperf): a run needs -s (sequential) or -c, else the script
@@ -657,9 +742,14 @@ speedtest_worker() {
 		fi
 	fi
 
-	local line
-	line="$(printf '{"ts":%s,"backend":"%s","server":"%s","downMbps":%s,"upMbps":%s,"pingMs":%s,"loadedPingMs":%s}' \
-		"${now_ts}" "${chosen}" "${server_lbl}" "${down_mbps}" "${up_mbps}" "${ping_ms}" "${loaded_ms}")"
+	read -r cpu_t1 cpu_i1 <<EOF
+$(read_cpu_sample)
+EOF
+	cpu_pct="$(calc_cpu_pct "${cpu_t0}" "${cpu_i0}" "${cpu_t1}" "${cpu_i1}")"
+	local line iface_part=""
+	[ -n "${wan_if}" ] && iface_part="$(printf ',"iface":"%s"' "${wan_if}")"
+	line="$(printf '{"ts":%s,"backend":"%s","server":"%s","downMbps":%s,"upMbps":%s,"pingMs":%s,"loadedPingMs":%s,"cpuPct":%s%s}' \
+		"${now_ts}" "${chosen}" "${server_lbl}" "${down_mbps}" "${up_mbps}" "${ping_ms}" "${loaded_ms}" "${cpu_pct:-0}" "${iface_part}")"
 	append_capped_jsonl "${RAM_SPEED}" "${FLASH_SPEED}" "${line}" 50 50
 	_record_probe_up_if_open "${server_lbl}" "${now_ts}" "${ping_ms:-0}"
 	write_job_state false "Complete" true "" "${line}"

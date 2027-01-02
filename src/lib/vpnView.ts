@@ -26,6 +26,8 @@ export interface VpnClientRow {
   name: string;
   sub: string;
   enabled: boolean;
+  /** With 2+ enabled full-tunnel WireGuard clients: which of them has the route now (VPN-09). Unknown = no claim. */
+  routeRole?: 'active' | 'standby';
 }
 
 /** The name typed when the connection was added: Flux keeps it on the peers, numbered when there are several. */
@@ -37,23 +39,47 @@ export function wgClientName(w: WgIface): string {
   return names.every((n, i) => n === `${base} ${i + 1}`) ? base : w.name;
 }
 
-export const clientRows = (wg: WgIface[], ovpn: OvpnInstance[]): VpnClientRow[] => [
-  ...wg.map((w) => ({
-    kind: 'wg' as const,
-    id: w.id,
-    name: wgClientName(w),
-    // The interface id is what LuCI shows: keep it findable.
-    sub: ['WireGuard', ...(wgClientName(w) === w.name ? [] : [w.name]), w.disabled ? 'off' : 'on'].join(' · '),
-    enabled: !w.disabled
-  })),
-  ...ovpn.map((o) => ({
-    kind: 'ovpn' as const,
-    id: o.id,
-    name: o.name,
-    sub: 'OpenVPN · ' + (o.enabled ? 'on' : 'off'),
-    enabled: o.enabled
-  }))
-];
+const isFullTunnelWg = (w: WgIface): boolean =>
+  !w.disabled && w.peers.some((p) => (p.allowedIps ?? []).some((ip) => ip === '0.0.0.0/0' || ip === '::/0'));
+
+/** Two or more of them want all traffic: the page then asks the router which one has it. */
+export const competingTunnels = (wg: WgIface[]): string[] => {
+  const ids = wg.filter(isFullTunnelWg).map((w) => w.id);
+  return ids.length >= 2 ? ids : [];
+};
+
+/** `internetDevice`: the device of the router's default route now ('' = not known). */
+export const clientRows = (wg: WgIface[], ovpn: OvpnInstance[], internetDevice = ''): VpnClientRow[] => {
+  const competing = competingTunnels(wg);
+  const known = competing.includes(internetDevice);
+  return [
+    ...wg.map((w) => {
+      const routeRole = known && competing.includes(w.id) ? (w.id === internetDevice ? ('active' as const) : ('standby' as const)) : undefined;
+      const roleNote =
+        routeRole === 'active'
+          ? tr('vpnView.fullTunnelActive', 'carries internet traffic')
+          : routeRole === 'standby'
+            ? tr('vpnView.fullTunnelStandby', 'standby (same 0.0.0.0/0 route)')
+            : '';
+      return {
+        kind: 'wg' as const,
+        id: w.id,
+        name: wgClientName(w),
+        // The interface id is what LuCI shows: keep it findable.
+        sub: ['WireGuard', ...(wgClientName(w) === w.name ? [] : [w.name]), w.disabled ? 'off' : 'on', ...(roleNote ? [roleNote] : [])].join(' · '),
+        enabled: !w.disabled,
+        ...(routeRole ? { routeRole } : {})
+      };
+    }),
+    ...ovpn.map((o) => ({
+      kind: 'ovpn' as const,
+      id: o.id,
+      name: o.name,
+      sub: 'OpenVPN · ' + (o.enabled ? 'on' : 'off'),
+      enabled: o.enabled
+    }))
+  ];
+};
 
 /**
  * Routing targets besides the live uplink(s) and the WireGuard clients (both listed first). HW-47: no

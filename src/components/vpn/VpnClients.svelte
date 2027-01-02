@@ -50,6 +50,11 @@
         <span class="statechip {c.enabled ? 'st-ok' : 'st-sched'} u-ml-6">
           {c.enabled ? tr('common.connected', 'Connected') : tr('common.off', 'Off')}
         </span>
+        {#if c.routeRole === 'active'}
+          <span class="statechip st-gw u-ml-6">{tr('vpnClients.routeActive', 'Active route')}</span>
+        {:else if c.routeRole === 'standby'}
+          <span class="statechip st-sched u-ml-6">{tr('vpnClients.routeStandby', 'Standby')}</span>
+        {/if}
       </b><small>{c.sub}</small>
     </span>
     <label class="toggle">

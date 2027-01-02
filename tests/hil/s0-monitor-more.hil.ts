@@ -109,7 +109,7 @@ test('@mutate @monmore MON-01 A steady stream: page = kernel, both directions, o
 
   // One reading of all places at the same moment.
   const once = await main(page).evaluate((m) => ({
-    strip: [...m.querySelectorAll('[role="tablist"] .active')].pop()?.textContent?.trim() ?? '',
+    strip: m.querySelector('[role="tablist"][aria-label="Select interface"] .active')?.textContent?.trim() ?? '',
     boxes: [...m.querySelectorAll('.traffic-big .tbox .v')].map((e) => e.textContent!.replace(/\s+/g, '')),
     table: [...(m.querySelector('.tbl-desktop tr.sel')?.querySelectorAll('td') ?? [])].map((e) =>
       e.textContent!.replace(/\s+/g, '')

@@ -11,7 +11,7 @@ import {
   wiredApAddressProblem
 } from '../src/lib/apMode';
 import { saveDnsCfg, saveLan, addLocalDomain, lanProblem, type DnsCfg } from '../src/lib/lan';
-import { loadIpv6, saveIpv6 } from '../src/lib/ipv6';
+import { ipv6WanStatus, loadIpv6, loadIpv6Status, saveIpv6 } from '../src/lib/ipv6';
 import { stageWan, wanDeviceChoices, wanProblem, type WanCfg } from '../src/lib/wan';
 import { addDdns, loadDdns, setDdnsEnabled, ddnsProblem } from '../src/lib/ddns';
 import { loadDualWan, saveDualWan } from '../src/lib/dualwan';
@@ -278,6 +278,68 @@ test('C-19 WAN device choices exclude the LAN bridge and its ports', () => {
   assert.deepEqual(wanDeviceChoices(['lan1'], net, 'lan1'), ['lan1']); // the current device is never hidden
 });
 
+test('HW-178 WAN-07: wanProblem refuses multicast, all-zeros and broadcast cloned MAC addresses', () => {
+  const base: WanCfg = {
+    proto: 'dhcp', username: '', password: '', ipaddr: '', netmask: '255.255.255.0',
+    gateway: '', peerdns: true, dns: '', device: 'eth1', vlanId: '', macaddr: '', mtu: ''
+  };
+  assert.equal(wanProblem({ ...base, macaddr: '02:48:A7:00:00:07' }), '');
+  for (const bad of ['03:48:A7:00:00:07', '00:00:00:00:00:00', 'FF:FF:FF:FF:FF:FF', '01:00:5e:00:00:01']) {
+    assert.match(wanProblem({ ...base, macaddr: bad }), /unicast|group|zeros|broadcast/i, bad);
+  }
+});
+
+test('HW-180 WAN-14: wanDeviceChoices excludes live bridge-members (Wi-Fi AP interfaces in br-lan)', () => {
+  const net = {
+    lan: { '.type': 'interface', device: 'br-lan' },
+    br: { '.type': 'device', name: 'br-lan', ports: ['lan1', 'lan2'] }
+  };
+  const fn = wanDeviceChoices as (
+    names: string[],
+    netVals: Record<string, Record<string, unknown>>,
+    current: string,
+    liveMembers?: string[]
+  ) => string[];
+  assert.deepEqual(
+    fn(['br-lan', 'lan1', 'phy0-ap0', 'phy1-ap0', 'eth1'], net, 'eth1', ['lan1', 'lan2', 'phy0-ap0', 'phy1-ap0']),
+    ['eth1']
+  );
+  assert.deepEqual(fn(['phy0-ap0', 'eth1'], net, 'phy0-ap0', ['phy0-ap0']), ['phy0-ap0', 'eth1']);
+});
+
+test('HW-181 WAN-03: stageWan updates wan6.device when it followed the old WAN device (and leaves @wan alone)', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        lan: { '.type': 'interface', proto: 'static', device: 'br-lan', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+        wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' },
+        wan6: { '.type': 'interface', proto: 'dhcpv6', device: 'eth1' }
+      }
+    },
+    handlers: { 'network.interface.dump': () => ({ interface: [] }) }
+  });
+  try {
+    const base: WanCfg = {
+      iface: 'wan', proto: 'dhcp', username: '', password: '', ipaddr: '', netmask: '255.255.255.0',
+      gateway: '', peerdns: true, dns: '', device: 'eth1', vlanId: '35', macaddr: '', mtu: ''
+    };
+    await stageWan(base);
+    assert.equal(router.uci.network.wan.device, 'eth1.35');
+    assert.equal(router.uci.network.wan6.device, 'eth1.35');
+    await stageWan({ ...base, vlanId: '' });
+    assert.equal(router.uci.network.wan.device, 'eth1');
+    assert.equal(router.uci.network.wan6.device, 'eth1');
+    router.uci.network.wan6.device = '@wan';
+    await stageWan({ ...base, vlanId: '35' });
+    assert.equal(router.uci.network.wan6.device, '@wan', 'alias already follows wan');
+    router.uci.network.wan6.device = 'eth2';
+    await stageWan({ ...base, vlanId: '' });
+    assert.equal(router.uci.network.wan6.device, 'eth2', 'independent wan6 port left untouched');
+  } finally {
+    router.restore();
+  }
+});
+
 // C-20: service failures were swallowed.
 test('C-20 service and restart failures come back as warnings', async () => {
   const router = createMockRouter({
@@ -414,6 +476,84 @@ test('IPv6: a missing ra or dhcpv6 option reads as off, and changing only the WA
 
     router.uci.dhcp.lan = { '.type': 'dhcp', interface: 'lan', dhcpv6: 'server' };
     assert.equal((await loadIpv6()).lanMode, 'custom');
+  } finally {
+    router.restore();
+  }
+});
+
+test('IPv6 status: delegated prefix and missing-prefix detection for IP6-01/IP6-02', async () => {
+  assert.deepEqual(ipv6WanStatus(null, 'wan6'), {
+    delegatedPrefixes: [],
+    hasGlobalAddress: false,
+    missingPrefix: false
+  });
+  const withPrefix = {
+    interface: [
+      {
+        interface: 'wan6',
+        up: true,
+        'ipv4-address': [],
+        'ipv6-address': [{ address: '2001:db8:100::2', mask: 64 }],
+        'ipv6-prefix': [{ address: '2001:db8:100:40::', mask: 58, assigned: {} }],
+        'ipv6-prefix-assignment': [],
+        route: [],
+        'dns-server': []
+      }
+    ]
+  };
+  assert.deepEqual(ipv6WanStatus(withPrefix, 'wan6'), {
+    delegatedPrefixes: ['2001:db8:100:40::/58'],
+    hasGlobalAddress: true,
+    missingPrefix: false
+  });
+  const noPrefix = {
+    interface: [
+      {
+        interface: 'wan6',
+        up: true,
+        'ipv4-address': [],
+        'ipv6-address': [{ address: '2001:db8:400::2', mask: 64 }],
+        'ipv6-prefix': [],
+        'ipv6-prefix-assignment': [],
+        route: [],
+        'dns-server': []
+      }
+    ]
+  };
+  assert.deepEqual(ipv6WanStatus(noPrefix, 'wan6'), {
+    delegatedPrefixes: [],
+    hasGlobalAddress: true,
+    missingPrefix: true
+  });
+  const linkLocalOnly = {
+    interface: [
+      {
+        interface: 'wan6',
+        up: true,
+        'ipv4-address': [],
+        'ipv6-address': [{ address: 'fe80::1', mask: 64 }],
+        'ipv6-prefix': [],
+        'ipv6-prefix-assignment': [],
+        route: [],
+        'dns-server': []
+      }
+    ]
+  };
+  assert.deepEqual(ipv6WanStatus(linkLocalOnly, 'wan6'), {
+    delegatedPrefixes: [],
+    hasGlobalAddress: false,
+    missingPrefix: false
+  });
+  const router = createMockRouter({
+    uci: { network: { wan6: { '.type': 'interface', proto: 'dhcpv6' } } },
+    handlers: { 'network.interface.dump': () => noPrefix }
+  });
+  try {
+    assert.deepEqual(await loadIpv6Status(), {
+      delegatedPrefixes: [],
+      hasGlobalAddress: true,
+      missingPrefix: true
+    });
   } finally {
     router.restore();
   }

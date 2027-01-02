@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import Icon from '../components/Icon.svelte';
+  import Notice from '../components/Notice.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { checkJoin, scan, joinNetwork, waitForUplink, type ScanResult } from '../lib/repeater';
+  import { checkJoin, loadCurrentUplink, scan, joinNetwork, waitForUplink, type CurrentUplink, type ScanResult } from '../lib/repeater';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { t } from '../lib/i18n';
@@ -18,6 +20,11 @@
   let chosen = $state<ScanResult | null>(null);
   let password = $state('');
   let scanError = $state('');
+  let current = $state<CurrentUplink | null>(null);
+
+  onMount(() => {
+    void loadCurrentUplink().then((u) => (current = u), () => {});
+  });
 
   async function doScan() {
     scanning = true; scanError = '';
@@ -37,10 +44,11 @@
     try {
       // A hidden network does not announce its name: the person types it.
       const target = chosen.hidden ? { ...chosen, ssid: hiddenName.trim() } : chosen;
+      const before = await loadCurrentUplink().catch(() => null);
       const { warning } = await joinNetwork(target, password);
       chosen = target;
-      // Did the uplink really come up? A wrong password leaves it down (C-26).
-      const { up, warnings } = await checkJoin(warning);
+      // Did the uplink really come up? A wrong password leaves it down (C-26, EXT-02).
+      const { up, warnings } = await checkJoin(warning, undefined, before?.uptime);
       // Joining can move or drop this router's own Wi-Fi; keep it only if the
       // person can still reach this page, otherwise the router reverts.
       startRollbackConfirm('Wi-Fi uplink to ' + target.ssid, {
@@ -65,6 +73,12 @@
 
 <div class="panel u-max-w-660"><div class="panel-b">
   {#if step === 'scan'}
+    {#if current}
+      <Notice tone={current.up ? 'good' : 'warn'} class="u-mb-14">
+        <b>{current.up ? tr('extendWifi.currentlyConnected', 'Currently connected to {ssid}.', { ssid: current.ssid }) : tr('extendWifi.configuredNotConnected', 'Configured for {ssid}, not connected.', { ssid: current.ssid })}</b>
+        {current.ip ? tr('extendWifi.currentIp', 'Address: {ip}.', { ip: current.ip }) : ''}
+      </Notice>
+    {/if}
     <div class="ext-head u-flex u-items-center u-gap-13 u-flex-wrap u-mb-16">
       <div class="devicon"><Icon name="i-ext" size={22} /></div>
       <div class="u-flex-1-1-180 u-min-w-0"><b class="u-fs-15">{tr('extendWifi.chooseANetworkToExtend', 'Choose a network to extend')}</b><div class="hint">{tr('extendWifi.scanForNearbyWiFi', 'Scan for nearby Wi-Fi the router can see.')}</div></div>

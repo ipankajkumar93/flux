@@ -329,6 +329,7 @@ test('@mutate @seg SEG-09 Names: length, empty, signs, one that exists', async (
 test('@mutate @seg SEG-09 Names that would share internal ids', async ({ page }) => {
   await signIn(page, GW);
   await createSegment(page, { template: 'IoT', name: 'hx', ssid: null });
+  await expect(cardOf(page, 'hx')).toBeVisible({ timeout: 40_000 });
   const first = segSections('hx');
   const wrong: string[] = [];
   for (const tail of ['lan', 'wan', 'dns', 'dhcp', 'dev', 'vlan', 'admin', 'to_lan']) {
@@ -338,6 +339,8 @@ test('@mutate @seg SEG-09 Names that would share internal ids', async ({ page })
       .click();
     const d = page.getByRole('dialog', { name: 'New Network Segment' });
     await d.getByRole('textbox', { name: /Network Name/ }).fill(`hx_${tail}`);
+    // Wait for async existingSegments conflict check instead of a fixed 200ms sleep (SEG-09).
+    await expect(next(d)).toBeDisabled({ timeout: 2500 }).catch(() => {});
     if (await next(d).isDisabled()) {
       await d.getByRole('button', { name: 'Cancel' }).click();
       continue;
@@ -355,6 +358,7 @@ test('@mutate @seg SEG-09 Names that would share internal ids', async ({ page })
     }
     await backTo(page, before);
     await createSegment(page, { template: 'IoT', name: 'hx', ssid: null });
+    await expect(cardOf(page, 'hx')).toBeVisible({ timeout: 40_000 });
   }
   expect(wrong).toEqual([]);
   proof('SEG-09', 'names that would share internal ids (x and x_lan) are refused or do not touch each other');
@@ -506,7 +510,7 @@ EOF
   }
   leaveSegments();
   addPackage(GW, 'pbr');
-  sh(
+  const pbrRestart = sh(
     GW,
     `uci batch <<'EOF'
 set pbr.config.enabled='1'
@@ -516,11 +520,13 @@ set pbr.hil.interface='${uplinkOf(GW).iface}'
 set pbr.hil.src_addr='${d.ip}'
 commit pbr
 EOF
-/etc/init.d/pbr enable; /etc/init.d/pbr restart >/dev/null 2>&1; true`,
+/etc/init.d/pbr enable; /etc/init.d/pbr restart 2>&1; echo "STATUS:"; /etc/init.d/pbr status 2>&1; true`,
     120_000
   );
   try {
-    expect(sh(GW, 'ip rule show'), 'pbr runs').toContain('fwmark');
+    const hasMark = await waitFor(() => sh(GW, 'ip rule show').includes('fwmark'), 30_000, 1500);
+    if (!hasMark) console.log('SEG-10 pbr diag:', pbrRestart, '\nip rule:\n', sh(GW, 'ip rule show'));
+    expect(hasMark, 'pbr runs').toBe(true);
     d = await joinSegment(slug, ssid);
     expect(reachOf(d)).toEqual(want);
     proof('SEG-10', 'policy routing on: isolation holds');
@@ -567,10 +573,10 @@ test('@mutate @seg SEG-11 Two Wi-Fi names in one segment, one hidden, isolated, 
   const b = probeWifi(AP, 'phy0', B, KEY_B, 'sae', true, apBssidOf(GW, B), '02:48:51:00:00:0b');
   for (const p of [a, b]) expect(p.lease.startsWith(net), p.detail.slice(-200)).toBe(true);
   proof('SEG-11', 'devices on both get addresses of the segment');
-  // R2's own radio looks around without asking for a name.
+  // R2's own radio looks around without asking for a name; keep stderr visible if hilscan fails to come up (SEG-11).
   const scan = sh(
     AP,
-    'iw phy phy0 interface add hilscan type managed; ip link set hilscan up; iw dev hilscan scan flush 2>/dev/null; iw dev hilscan del; true',
+    'iw phy phy0 interface add hilscan type managed 2>&1 && (ip link set hilscan up 2>&1 && iw dev hilscan scan flush 2>&1; rc=$?; iw dev hilscan del 2>/dev/null; exit $rc); true',
     60_000
   );
   expect(scan, 'control: the other name is seen').toContain(A);
@@ -686,7 +692,7 @@ const template = (page: Page, name: string) =>
 /** Bytes of `from`'s pings that arrive at the device `to`: R1 knows where it is, only its firewall is in between. */
 function arrives(from: SegDevice, to: SegDevice, toSlug: string): number {
   const ghost = to.ip.replace(/\d+$/, '77'); // both devices are on R2, which would answer for its own addresses itself
-  const dev = sh(AP, `ip -o -4 addr | awk '$4 ~ /^${to.ip.replace(/\./g, '[.]')}[/]/{print $2; exit}'`).trim();
+  const dev = sh(AP, `ip -o -4 addr | awk '$4 ~ /^${to.ip.replace(/\./g, '[.]')}\\//{print $2; exit}'`).trim();
   const mac = sh(AP, `cat /sys/class/net/${dev}/address`).trim();
   const bridge = uciGet(GW, `network.seg_${toSlug}.device`);
   const rx = () => Number(sh(AP, `cat /sys/class/net/${dev}/statistics/rx_bytes`));

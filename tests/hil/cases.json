@@ -172,6 +172,11 @@
   "Help opens, Escape closes it",
   "Back to top"
  ],
+ "SHELL-22": [
+  "pages and tabs come in smoothly with the speed of the real router",
+  "a window that closes is gone at once and opens again right away",
+  "with \"less motion\" set on the device nothing moves"
+ ],
  "OV-01": [
   "Internet: state, address and gateway as netifd says",
   "Wi-Fi: radios on air and network name",
@@ -2128,6 +2133,7 @@
   "a device's connections get their packet size lowered to the line (MSS clamp)",
   "the password is masked on the page and in the review, and is not in the system log",
   "a reload shows PPPoE, the user name and the live address",
+  "another setting changed later with the password field left empty: the saved password stays and the line comes back",
   "back to DHCP takes user name and password out of the configuration"
  ],
  "WAN-02": [
@@ -3704,7 +3710,8 @@
   "two clients for everything: only one carries the traffic and the page says which",
   "the first one off: the other takes over",
   "a client and the server together: the server still answers from outside",
-  "LAN devices keep the internet"
+  "LAN devices keep the internet",
+  "all connections off: every device is online over the line at once, without a restart of it"
  ],
  "VPN-10": [
   "the name of the server does not resolve at the start: the tunnel comes up when it does",
@@ -4277,7 +4284,7 @@
   "a new device: one message with its name and address, once",
   "an access point off and back: one message each, with its name",
   "the text says what happened",
-  "it is there within five minutes",
+  "an access point off: there after two missed checks, within eleven minutes; back: within six",
   "a real phone"
  ],
  "ALR-02": [

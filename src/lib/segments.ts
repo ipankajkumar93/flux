@@ -1,14 +1,14 @@
 // Orchestration layer for Network Segments: batched ubus reads, feature detection,
 // browser management-session detection, radio/SSID limits, and safe rollback apply.
 import {
-  call, callBatch, listObjects, uciChanges, uciRevert, uciApplyRollback, type BatchReq
+  callBatch, listObjects, uciChanges, uciRevert, uciApplyRollback, type BatchReq
 } from './ubus';
 import { fetchPendingDiffs, type DiffLine } from './uciTx';
 import { startRollbackConfirm } from './confirm';
 import { isIpv4, isNetmask, ip4ToInt } from './validate';
 import { formatPortSpeed } from './net';
 import { t } from './i18n';
-import { UciConfigReply, parseReply, type InterfaceStatus, type UciSection } from './schemas';
+import { UciConfigReply, getUciConfig, parseReply, type InterfaceStatus } from './schemas';
 import {
   SEG_PREFIX, extractSegmentsFromUci,
   type RadioInfo, type Segment, type UciBundle, type UciOp
@@ -146,7 +146,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     { object: 'network.interface', method: 'dump', params: {} },
     { object: 'network.wireless', method: 'status', params: {} },
     { object: 'luci-rpc', method: 'getWirelessDevices', params: {} },
-    { object: 'uci', method: 'changes', params: {} },
+    { object: 'uci', method: 'changes', params: { config: 'network' } },
     { object: 'flux.clients', method: 'get', params: {} }
   ];
   if (hasIwinfo) {
@@ -202,8 +202,8 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     );
     if (onlyMigrationPreview) {
       await uciRevert('network').catch(() => {});
-      const freshNet = await call<{ values?: Record<string, UciSection> }>('uci', 'get', { config: 'network' }).catch(() => null);
-      if (freshNet?.values) uci.network = freshNet.values;
+      const freshNet = await getUciConfig('network').catch(() => null);
+      if (freshNet) uci.network = freshNet;
     } else {
       hasStagedVlanMigration = true;
     }

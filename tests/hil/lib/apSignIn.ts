@@ -5,7 +5,7 @@ import { openRoute, useGatewayPassword } from './ui';
 
 export async function signInToAp(page: Page): Promise<void> {
   await openRoute(page, 'beacons');
-  const row = page.locator('.main tr').filter({ hasText: AP });
+  const row = page.locator('.main tr').filter({ hasText: new RegExp(`(?<!\\d)${AP.replace(/\./g, '\\.')}(?!\\d)`) });
   await expect(row).toContainText(/(Adopted|Monitored) AP/, { timeout: 90_000 });
   await row.getByRole('button', { name: 'Manage' }).click();
   if (await useGatewayPassword(page, 15_000))

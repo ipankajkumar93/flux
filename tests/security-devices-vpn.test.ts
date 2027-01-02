@@ -187,10 +187,13 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
     execHandlers: [
       {
         match: (cmd) => cmd.endsWith('wg'),
-        reply: () => ({
-          code: 0,
-          stdout: `wg0\tpriv\t${kp.publicKey}\t51820\toff\nwg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t(none)\t1.2.3.4:555\t10.66.66.2/32\t1700000000\t1024\t2048\n`
-        })
+        reply: (_cmd, args) => {
+          if (args.includes('dump')) throw new Error('must never call wg show all dump');
+          if (args.includes('public-key')) return { code: 0, stdout: `wg0\t${kp.publicKey}\n` };
+          if (args.includes('latest-handshakes')) return { code: 0, stdout: 'wg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t1700000000\n' };
+          if (args.includes('transfer')) return { code: 0, stdout: 'wg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t1024\t2048\n' };
+          return { code: 1, stdout: '' };
+        }
       }
     ]
   });
@@ -212,7 +215,7 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
     });
     assert.match(conf, /AllowedIPs = 0\.0\.0\.0\/0/);
 
-    await addWgClient('WorkVPN', '[Interface]\nPrivateKey = AAAA\nAddress = 10.7.0.2/32\n[Peer]\nPublicKey = BBBB\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 0.0.0.0/0');
+    await addWgClient('WorkVPN', `[Interface]\nPrivateKey = ${kp.privateKey}\nAddress = 10.7.0.2/32\n[Peer]\nPublicKey = ${kp.publicKey}\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 0.0.0.0/0`);
     assert.ok(router.uci.firewall.wan.network!.includes('vpnc_workvpn'));
     await deleteWgClient('vpnc_workvpn');
     assert.equal(router.uci.network.vpnc_workvpn, undefined);

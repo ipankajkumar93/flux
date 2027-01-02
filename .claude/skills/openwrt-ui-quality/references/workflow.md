@@ -14,6 +14,7 @@ Assume you can be cut off at any moment.
    Copy each existing file to `AUDIT/.backup/U-xxx/<same relative path>` before its first edit.
 2. Make the change and its tests.
 3. Run the related tests, then the full suite (`npm test`), plus `npm run check`.
+   Hardware rounds (`CLAUDE.md` rule 8): only the related tests per fix; the full suite once for all fixes, before the one deploy.
 4. Mark it `DONE` in STATE.md. Append to `AUDIT/CHANGELOG_AUDIT.md`:
    `U-xxx | files | what/why | how verified | suggested commit: "<type>(<scope>): <summary>"`.
 5. Don't start the next unit while one is WIP.

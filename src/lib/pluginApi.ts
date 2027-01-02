@@ -9,7 +9,7 @@ import { ask } from './ask';
 import { LEAVE_NETWORK } from './leaveNetwork';
 import { go, theme } from './stores';
 import { autoSyncGatewayMesh } from './wirelessRun';
-import { fixGatewayRoamingHealth, readGatewayRoamingHealth, type FixExecutionResult, type GatewayRoamingHealth } from './audit';
+import type { FixExecutionResult, GatewayRoamingHealth } from './audit';
 import { get } from 'svelte/store';
 
 export const PLUGIN_API_VERSION = '1';
@@ -89,8 +89,9 @@ export function makeApi(cards: Pick<PluginAPI['mesh'], 'placeBackhaul'> = { plac
     getTheme: () => get(theme),
     mesh: {
       syncAdopted: () => autoSyncGatewayMesh(),
-      roamingHealth: () => readGatewayRoamingHealth(),
-      fixRoaming: (h, ids) => fixGatewayRoamingHealth(h, ids),
+      // Loaded with the first question: the check is large and only the Mesh page asks.
+      roamingHealth: async () => (await import('./audit')).readGatewayRoamingHealth(),
+      fixRoaming: async (h, ids) => (await import('./audit')).fixGatewayRoamingHealth(h, ids),
       placeBackhaul: cards.placeBackhaul
     }
   };

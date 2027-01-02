@@ -6,6 +6,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: 'tests/hil',
   testMatch: /\.hil\.ts$/,
+  // Before and after every run: no test renames this computer.
+  globalSetup: './tests/hil/lib/laptopName.ts',
   fullyParallel: false,
   workers: 1,
   retries: 0,

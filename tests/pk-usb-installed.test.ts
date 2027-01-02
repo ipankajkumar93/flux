@@ -8,7 +8,7 @@ const uci = () => ({
   minidlna: { config: { '.type': 'minidlna', enabled: '1', media_dir: ['/mnt/sda1'] } }
 });
 const files = { '/proc/mounts': '/dev/sda1 /mnt/sda1 ext4 rw 0 0\n' };
-const BINS = { [KSMBD_BIN]: { type: 'file' }, [MINIDLNA_BIN]: { type: 'file' } };
+const BINS = { [KSMBD_BIN]: { type: 'file' }, [MINIDLNA_BIN]: { type: 'file' }, '/mnt/sda1': { type: 'directory' } };
 
 // Regression (suspected, HIL pending 2026-12-23): apk keeps changed /etc/config/ksmbd and /etc/config/minidlna
 // after `apk del`; USB apps read the leftovers as installed. Installed now also needs the server program.
@@ -72,6 +72,22 @@ test('U-PKG usb: a failed init restart, stop or enable is reported, not swallowe
     assert.equal(ok.uci.minidlna.config.enabled, '0');
   } finally {
     ok.restore();
+  }
+});
+
+test('USB-04: sharing a missing path or non-directory file is refused before touching UCI', async () => {
+  const router = createMockRouter({
+    uci: uci(),
+    files,
+    stats: { ...BINS, '/mnt/sda1/file.txt': { type: 'file' } }
+  });
+  try {
+    await assert.rejects(() => setSmb(true, '/mnt/sda1/no-such-folder', 's1', 'ksmbd'), /folder.*does not exist/i);
+    await assert.rejects(() => setSmb(true, '/mnt/sda1/file.txt', 's1', 'ksmbd'), /folder.*does not exist/i);
+    await assert.rejects(() => setDlna(true, '/mnt/sda1/no-such-folder', 'config'), /folder.*does not exist/i);
+    assert.ok(!router.calls.some((c) => c.object === 'uci' && ['set', 'add', 'apply'].includes(c.method)));
+  } finally {
+    router.restore();
   }
 });
 

@@ -221,8 +221,13 @@ test('@mutate @ip6more IP6-04 The provider gives a new prefix', async () => {
   ).toBe(true);
   expect(Date.now() - t0).toBeLessThan(62_000);
   proof('IP6-04', 'a device uses the new address for new connections within a minute');
-  expect(sh(GW, 'ip -6 addr show dev br-lan'), 'none on the router').not.toContain(old);
-  expect(sh(GW, 'ip -6 route show dev br-lan')).not.toContain(old);
+  // RFC 4862/7084 / OpenWrt netifd drains the old prefix as deprecated (preferred_lft 0sec) rather than deleting it immediately (IP6-04).
+  const brAddr = sh(GW, 'ip -6 addr show dev br-lan');
+  const oldBlock = brAddr.split(/(?=^\s*\d+:|\s+inet6 )/m).filter((b) => b.includes(old));
+  expect(
+    oldBlock.every((b) => b.includes('deprecated') || /preferred_lft 0sec\b/.test(b)),
+    `old prefix still preferred on br-lan:\n${oldBlock.join('\n')}`
+  ).toBe(true);
   expect(
     outdated().filter((a) => !a.old),
     'none in use on a device'

@@ -270,6 +270,14 @@ export async function savePerson(
   const values = { name: opts.name.trim(), mac: macs };
   if (fluxVals[id]) await client.uciSet('flux', id, values);
   else await client.uciAdd('flux', 'person', id, values);
+  // Moving a device to another person removes it from the previous person (PAR-07).
+  const moved = new Set(macs);
+  for (const [sid, s] of Object.entries(fluxVals)) {
+    if (sid === id || s?.['.type'] !== 'person') continue;
+    const prev = normalizeMacList(toArray(s.mac));
+    const kept = prev.filter((m) => !moved.has(m));
+    if (kept.length !== prev.length) await client.uciSet('flux', sid, { mac: kept });
+  }
   await ensureFirewallIncludeAndReload(fwVals, client);
   return id;
 }

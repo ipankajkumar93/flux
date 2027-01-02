@@ -170,9 +170,19 @@ test(`@mutate @vpn ${rowId('VPN0-VPN2')} WireGuard server: not installed → ins
   const rdlg = page.getByRole('dialog', { name: 'Restart the network service?' });
   await expect(rdlg).toContainText('about 20 seconds');
   await rdlg.getByRole('button', { name: 'Restart network service' }).click();
-  await expect(
-    page.locator('.toast').filter({ hasText: 'Network service restarted: WireGuard is ready' }).first()
-  ).toBeVisible({ timeout: 150_000 });
+  // restartNetworkService() allows two 90 s rounds + 8 s call (HW-143); log any toast seen if it never turns ready.
+  const okToast = page.locator('.toast').filter({ hasText: 'Network service restarted: WireGuard is ready' }).first();
+  const seen = await okToast
+    .waitFor({ state: 'visible', timeout: 210_000 })
+    .then(
+      () => true,
+      async () => {
+        const toasts = await page.locator('.toast').allInnerTexts().catch(() => []);
+        console.log(`VPN1 restart toasts: ${JSON.stringify(toasts)}; handlers=${trySh(DUT, 'ubus call network get_proto_handlers') ?? '?'}`);
+        return false;
+      }
+    );
+  expect(seen, 'Network service restarted: WireGuard is ready toast').toBe(true);
   proof('VPN1', 'after the installation the page says that a network restart is needed');
   expect(sh(GW, 'ubus call network get_proto_handlers').includes('"wireguard"'), 'netifd loaded it').toBe(true);
   expect(
@@ -359,9 +369,19 @@ async function installOnAp(page: Page) {
     .getByRole('dialog', { name: 'Restart the network service?' })
     .getByRole('button', { name: 'Restart network service' })
     .click();
-  await expect(
-    page.locator('.toast').filter({ hasText: 'Network service restarted: WireGuard is ready' }).first()
-  ).toBeVisible({ timeout: 150_000 });
+  // restartNetworkService() allows two 90 s rounds + 8 s call (HW-143); log any toast seen if it never turns ready.
+  const okToast = page.locator('.toast').filter({ hasText: 'Network service restarted: WireGuard is ready' }).first();
+  const seen = await okToast
+    .waitFor({ state: 'visible', timeout: 210_000 })
+    .then(
+      () => true,
+      async () => {
+        const toasts = await page.locator('.toast').allInnerTexts().catch(() => []);
+        console.log(`VPN1 restart toasts: ${JSON.stringify(toasts)}; handlers=${trySh(DUT, 'ubus call network get_proto_handlers') ?? '?'}`);
+        return false;
+      }
+    );
+  expect(seen, 'Network service restarted: WireGuard is ready toast').toBe(true);
   expect(sh(DUT, 'ubus call network get_proto_handlers').includes('"wireguard"'), 'netifd on R2 loaded it').toBe(true);
   expect(sh(DUT, 'uci -q get network.lan.ipaddr').split('/')[0], 'R2 back on its own address').toBe(DUT);
   expect(await waitFor(() => defRoute() === route0, 60_000, 3000), 'R2 default route via R1 back').toBe(true);

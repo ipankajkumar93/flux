@@ -139,6 +139,8 @@ test('@mutate @sqmmore SQM-02 Flow offloading and SQM: named by Config Health, f
   expect(sh(GW, 'nft list ruleset | grep -c flowtable')).not.toBe('0');
   await openRoute(page, 'config-health');
   const rescan = main(page).getByRole('button', { name: /^Rescan/ });
+  // Wait for the initial auto-scan (button reads "Scanning…") to settle before clicking Rescan (matches s2-config-rules).
+  await expect(rescan).toBeEnabled({ timeout: 120_000 });
   await rescan.click();
   const title = 'Flow Offloading is bypassing Smart Queues';
   await expect(main(page)).toContainText(title, { timeout: 90_000 });
@@ -331,6 +333,11 @@ test("@mutate @sqmmore SQM-05 A device's own limit next to SQM", async ({ page }
   const MAC = '02:48:17:00:00:05';
   const dev = await joinLan(MAC);
   try {
+    // bwSaveCheck() requires a static DHCP reservation for any download limit (C-66, SQM-05).
+    sh(
+      GW,
+      `s=$(uci add dhcp host); uci set dhcp.$s.name=hil_sqm05; uci add_list dhcp.$s.mac='${MAC}'; uci set dhcp.$s.ip='${dev.ip}'; uci commit dhcp; /etc/init.d/dnsmasq reload; sleep 3`
+    );
     await signIn(page, GW);
     await turnOn(page, 20, 10);
     const limit = async (down: string) => {
@@ -347,7 +354,7 @@ test("@mutate @sqmmore SQM-05 A device's own limit next to SQM", async ({ page }
       const panel = page.getByRole('dialog', { name: 'Device details' });
       const on = panel.getByLabel('Enable bandwidth limit');
       await expect(on).toBeAttached({ timeout: 30_000 });
-      if (!(await on.isChecked())) await panel.locator('label.toggle').filter({ has: on }).click();
+      if (!(await on.isChecked())) await on.locator('xpath=..').click();
       await panel.locator('#dr-bw-down').fill(down);
       await panel.locator('#dr-bw-up').fill(down);
       const save = panel

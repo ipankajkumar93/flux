@@ -21,6 +21,13 @@
   ],
   "^link:Open the Gateway": [
    "S2-P"
+  ],
+  "Gateway password": [
+   "SI1"
+  ],
+  "^button:Revert now$": [
+   "SHELL-16",
+   "SHELL-15"
   ]
  },
  "Access Map": {
@@ -552,6 +559,12 @@
   "Device details|Friendly name|name": [
    "D1",
    "DEV-09"
+  ],
+  "^button:Close drawer$": [
+   "DEV-01"
+  ],
+  "^field:Name$": [
+   "DEV-01"
   ]
  },
  "Diagnostics": {
@@ -1163,6 +1176,9 @@
   "ackhaul|cable|parent": [
    "BH1",
    "BHL-01"
+  ],
+  "Also reset to pre-Adopt": [
+   "S3"
   ]
  },
  "Network Doctor": {

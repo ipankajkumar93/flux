@@ -38,21 +38,21 @@ test('copies outside the router open in place and fit a 320 px phone', async ({ 
   expect(await list.evaluate((l) => l.scrollWidth - l.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test('Active Leases: Action starts where its buttons start, Static devices opens that filter', async ({
+test('Active Leases: Action ends where its buttons end, Static devices opens that filter', async ({
   page,
   isMobile
 }) => {
   await signIn(page, '#local-network');
   await page.getByRole('tab', { name: /^Active Leases/ }).click();
   if (!isMobile) {
-    const left = (sel: string) =>
+    const right = (sel: string) =>
       page.locator(sel).evaluate((e) => {
         const r = document.createRange();
         r.selectNodeContents(e);
-        return Math.round(r.getBoundingClientRect().left);
+        return Math.round(r.getBoundingClientRect().right);
       });
-    expect(await left('table.clients th:last-child')).toBe(
-      await left('table.clients tbody tr:first-child td:last-child')
+    expect(await right('table.clients th:last-child')).toBe(
+      await right('table.clients tbody tr:first-child td:last-child')
     );
   }
   await page.getByRole('button', { name: 'Static devices' }).click();

@@ -112,13 +112,24 @@ export interface SnapshotPreview {
   model: string;
 }
 
-type SnapReply = { ok?: boolean; error?: string };
+type SnapReply = { ok?: boolean; error?: string; free_kb?: number };
 
 /** Every flux.snapshot reply must say ok: a refusal is an error, never an empty answer. */
 async function snapCall<T extends SnapReply>(method: string, params: Record<string, unknown>, client: UbusClient): Promise<T> {
   const res = await client.call<T>('flux.snapshot', method, params);
   if (!res || res.ok !== true) {
     const why = String(res?.error ?? 'unknown');
+    if (why === 'no_space') {
+      const free =
+        typeof res?.free_kb === 'number' && Number.isFinite(res.free_kb)
+          ? `${Math.max(0, Math.round(res.free_kb))} KB`
+          : tr('firmware.snapNoSpaceUnknown', 'unknown space');
+      throw new Error(
+        tr('firmware.snapNoSpace', 'Not enough free storage to take a snapshot ({free} free). Free some space and try again.', {
+          free
+        })
+      );
+    }
     throw new Error(tr('firmware.snapRefused', 'The router refused the snapshot request ({error}).', { error: why }));
   }
   return res;

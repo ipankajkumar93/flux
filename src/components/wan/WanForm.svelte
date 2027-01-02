@@ -6,7 +6,7 @@
   import { go, session } from '../../lib/stores';
   import { formatSubnetRange, isIpv4, isIpv6, isNetmask } from '../../lib/validate';
   import type { WanCfg } from '../../lib/wan';
-  import { isOtherProto, wanProtoChoices } from '../../lib/wanView';
+  import { isOtherProto, mtuWarning, pppoePasswordHint, wanProtoChoices } from '../../lib/wanView';
   import DnsPresetPicker from '../DnsPresetPicker.svelte';
   import Help from '../Help.svelte';
   import PasswordInput from '../PasswordInput.svelte';
@@ -20,6 +20,7 @@
     onReview: () => void;
   }
   let { cfg = $bindable(), wanDevices, dirty, busy, onReview }: Props = $props();
+  const mtuNote = $derived(mtuWarning(cfg.mtu));
 </script>
 
 <div class="panel u-max-w-720">
@@ -69,7 +70,7 @@
             id="{uid}-ppp-pass"
             bind:value={cfg.password}
             policy={false}
-            placeholder={tr('common.pppoePasswordPlaceholder', 'Password from your ISP')}
+            placeholder={pppoePasswordHint(cfg)}
             autocomplete="new-password"
             style="width:min(300px,100%);min-width:0"
             disabled={$session.readOnly ?? false}
@@ -183,6 +184,9 @@
             />
           </div>
         </div>
+        {#if mtuNote}
+          <Notice tone="warn" class="u-mt-8">{mtuNote}</Notice>
+        {/if}
       </div>
     </details>
 

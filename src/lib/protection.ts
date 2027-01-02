@@ -2,6 +2,7 @@ import { tr } from './i18n';
 import { OPENWRT_LAN_IP } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getUciConfig, readFileOrEmpty, type UciSection } from './schemas';
+import { resolveWanSection } from './wan';
 import { isHostnameOrIp, isIpv4, isIpv6 } from './validate';
 import { isNotPresent } from './errors';
 import { statExists } from './capabilities';
@@ -99,8 +100,20 @@ function initError(name: string, action: string, detail: string, cause: unknown)
   return Object.assign(new Error(tr('protection.settingsSavedButDidNot', 'Settings saved, but {name} did not {action}: {e}', { name, action, e: detail })), { cause });
 }
 
+async function missingAdblockTrigger(client: UbusClient, section = 'global'): Promise<string> {
+  const cur = await getUciConfig('adblock', client).catch(() => ({} as Record<string, UciSection>));
+  if (String(cur[section]?.adb_trigger ?? '').trim()) return '';
+  return resolveWanSection(client).catch(() => '');
+}
+
 export async function setFeature(f: Feature, on: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciSet(f.config, f.section, { [f.option]: on ? '1' : '0' });
+  const vals: Record<string, unknown> = { [f.option]: on ? '1' : '0' };
+  // PROT-03: without adb_trigger, adblock never reloads its lists when the uplink comes back after boot/outage.
+  if (f.id === 'adblock' && on) {
+    const wanIface = await missingAdblockTrigger(client, f.section);
+    if (wanIface) vals.adb_trigger = wanIface;
+  }
+  await client.uciSet(f.config, f.section, vals);
   await client.uciApply();
   if (!EXEC_SERVICES.has(f.id)) {
     await restartService(f.id, 'restart', client);
@@ -125,6 +138,17 @@ async function restartService(name: string, action: 'restart' | 'reload', client
 
 export async function refreshProtection(id: 'adblock' | 'banip', client: UbusClient = defaultUbusClient): Promise<void> {
   if (!EXEC_SERVICES.has(id)) {
+    // OpenWrt ships adblock enabled with adb_trigger="" (PROT-03): fill it on refresh too unless adblock has staged edits.
+    if (id === 'adblock') {
+      const pending = await client.uciChanges().catch(() => null);
+      if (!pending?.changes?.adblock?.length) {
+        const wanIface = await missingAdblockTrigger(client);
+        if (wanIface) {
+          await client.uciSet('adblock', 'global', { adb_trigger: wanIface });
+          await client.uciApply();
+        }
+      }
+    }
     await restartService(id, 'reload', client);
     return;
   }

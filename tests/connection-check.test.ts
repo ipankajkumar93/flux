@@ -260,3 +260,20 @@ test('Diagnostics: Connection check is the first, default tool and lives in the 
   const cc = readFileSync(new URL('../src/components/ConnectionCheck.svelte', import.meta.url), 'utf8');
   assert.doesNotMatch(cc, /class="panel/, 'no card of its own');
 });
+
+test('F-4 / WAN-11: natNotice is exported and reused on Port Forwarding and Dynamic DNS', async () => {
+  const mod = (await import('../src/lib/connectionCheck')) as typeof import('../src/lib/connectionCheck') & {
+    natNotice?: (w: WanStatus) => { kind: string; text: string } | null;
+  };
+  assert.equal(typeof mod.natNotice, 'function');
+  const fn = mod.natNotice!;
+  assert.equal(fn({ ...WAN, ipv4: '203.0.113.5' }), null);
+  assert.equal(fn({ ...WAN, iface: 'lan', ipv4: '192.168.1.2' }), null, 'access point skipped');
+  assert.equal(fn({ ...WAN, ipv4: '100.70.1.2' })?.kind, 'cgnat');
+  assert.match(fn({ ...WAN, ipv4: '100.70.1.2' })?.text ?? '', /carrier-grade NAT/i);
+  assert.equal(fn({ ...WAN, ipv4: '192.168.0.23' })?.kind, 'double-nat');
+  for (const rel of ['../src/components/ConnectionCheck.svelte', '../src/screens/PortForwarding.svelte', '../src/screens/Ddns.svelte']) {
+    const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+    assert.match(src, /<NatNotice\b/, rel);
+  }
+});

@@ -130,6 +130,19 @@ test('@mutate @isppp WAN-01 PPPoE: session, route, MTU, large download, MSS clam
   await expect(livePanel(page)).toContainText('PPPoE');
   proof('WAN-01', 'a reload shows PPPoE, the user name and the live address');
 
+  // The router never sends the password to the page, so the field is empty although one is saved.
+  await expect(password(page)).toHaveValue('');
+  await field(page, 'MTU').fill('1480');
+  await applyWan(page);
+  expect(uciGet(GW, 'network.wan.mtu')).toBe('1480');
+  expect(uciGet(GW, 'network.wan.password') === PASS, 'the saved password is still there').toBe(true);
+  await pppOnline();
+  await reloadWan(page);
+  proof(
+    'WAN-01',
+    'another setting changed later with the password field left empty: the saved password stays and the line comes back'
+  );
+
   ispStop();
   ispDhcp();
   await connectionType(page).selectOption('dhcp');

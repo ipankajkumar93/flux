@@ -125,7 +125,7 @@ export async function turnOnPbr(page: Page): Promise<void> {
   await expect(
     page
       .locator('.toast')
-      .filter({ hasText: /Policy routing is on;/ })
+      .filter({ hasText: /Policy routing is on/ })
       .first()
   ).toBeVisible({ timeout: 240_000 });
 }
@@ -156,9 +156,10 @@ export function v6Leak(dev: string): () => number {
   const up = sh(GW, "ubus call network.interface.wwan status | jsonfilter -e '@.l3_device'");
   const prefix = sh(
     GW,
-    `ip -6 addr show dev br-lan scope global | sed -n 's/.*inet6 \\([0-9a-f:]*::\\)1\\/.*/\\1/p' | head -1`
-  );
-  expect(prefix, 'the LAN has an IPv6 range').toMatch(/^f/);
+    `ip -6 addr show dev br-lan scope global | sed -n 's/.*inet6 \\([0-9a-f:]*::\\)1\\/.*/\\1/p' | grep -E '^f' | head -1; ip -6 addr show dev br-lan scope global | sed -n 's/.*inet6 \\([0-9a-f:]*::\\)1\\/.*/\\1/p' | head -1`
+  ).split('\n').filter(Boolean)[0] ?? '';
+  expect(prefix, 'the LAN has a non-link-local IPv6 range').toMatch(/^[0-9a-f:]+::$/i);
+  expect(prefix.toLowerCase().startsWith('fe80:')).toBe(false);
   const me = `${prefix}480a`;
   const ll = sh(GW, "ip -6 addr show dev br-lan scope link | sed -n 's/.*inet6 \\([0-9a-f:]*\\)\\/.*/\\1/p' | head -1");
   sh(

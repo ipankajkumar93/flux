@@ -1,0 +1,127 @@
+#!/usr/bin/ucode
+// Flux Dynamic DNS status reader (DDNS-01 / DDNS-02).
+// Admin-only (NEVER granted to flux-readonly: DDNS-04). Pure ucode: zero exec, zero shell.
+// Reads the files ddns-scripts keeps per service and returns sanitized status fields (never raw URLs, credentials,
+// passwords or log lines). Log wording VERIFIED in ddns-scripts 2.8.7-r3 (dynamic_dns_updater.sh, _functions.sh).
+// ucode has POSIX regular expressions: no (?:...), and a bad one stops the script only when it runs, not in `ucode -c`.
+import { readfile, stat } from 'fs';
+import { cursor } from 'uci';
+
+const SECTION_RE = /^[A-Za-z0-9_]{1,64}$/;
+const IPV4_RE = /^([0-9]{1,3}\.){3}[0-9]{1,3}$/;
+const IPV6_RE = /^[0-9a-fA-F:]{2,45}$/;
+const RUN_DIR = '/var/run/ddns';
+const LOG_DIR = '/var/log/ddns';
+const MAX_READ = 65536;
+
+const METHODS = {
+	status: {}
+};
+
+function out(obj) {
+	print(sprintf('%J\n', obj));
+	exit(0);
+}
+
+function readTail(path) {
+	let txt = readfile(path);
+	if (type(txt) != 'string') return '';
+	return length(txt) > MAX_READ ? substr(txt, length(txt) - MAX_READ) : txt;
+}
+
+function validIp(s) {
+	if (type(s) != 'string') return '';
+	let v = trim(s);
+	if (match(v, IPV4_RE)) {
+		for (let p in split(v, '.')) {
+			let n = +p;
+			if (n < 0 || n > 255) return '';
+		}
+		return v;
+	}
+	if (index(v, ':') >= 0 && match(v, IPV6_RE)) return v;
+	return '';
+}
+
+const AUTH_RE = /(badauth|noauth|badagent|notfqdn|nohost|abuse|authentication failed|unauthorized|forbidden|error 40[13]|^ko$)/;
+const NET_RE = /(transfer failed|failed to connect|connection (refused|timed out|failed)|could not resolve|unable to resolve|failed to resolve|resolver error|timed out|unreachable|ssl (certificate|error)|failed after [0-9]+ retries)/;
+const REFUSED = { state: 'auth_error', error: 'Authentication refused by provider' };
+const UNREACHABLE = { state: 'network_error', error: 'Provider cannot be reached' };
+
+/** What one log line says about the last try; null = nothing. */
+function outcome(line) {
+	let m = match(line, /update successful - ip:? '([0-9a-fA-F.:]{2,45})' send/i);
+	if (m) return { state: 'ok', error: '', ip: validIp(m[1]) };
+	// An answer came, but without the word the provider uses for "done": the answer itself (.dat) says why.
+	if (match(line, /ip update not accepted by ddns provider/i)) return { state: 'refused' };
+	let level = match(line, /^ *[0-9]{6} +(EMERG|ALERT|CRIT|ERROR|WARN) *: (.*)$/);
+	if (!level) return null;
+	let low = lc(level[2]);
+	if (match(low, AUTH_RE)) return REFUSED;
+	if (match(low, NET_RE)) return UNREACHABLE;
+	return level[1] == 'WARN' ? null : { state: 'error', error: 'Update failed; check provider settings' };
+}
+
+function providerAnswer(dat) {
+	let low = lc(trim(dat));
+	if (match(low, AUTH_RE)) return REFUSED;
+	return { state: 'error', error: 'The provider did not accept the update' };
+}
+
+/** .update holds the router's uptime at the last accepted update, so it is turned into a time of day. */
+function lastUpdate(path) {
+	let at = trim(readfile(path) ?? '');
+	let up = match(readfile('/proc/uptime') ?? '', /^([0-9]+)/);
+	if (!match(at, /^[0-9]{1,10}$/) || !up || +at <= 0 || +at > +up[1]) return '';
+	return '' + (time() - (+up[1] - +at));
+}
+
+function parseService(id, sec) {
+	let enabled = '' + (sec.enabled ?? '0') == '1';
+	let info = { state: enabled ? 'unknown' : 'paused', lastIp: '', lastUpdate: '', error: '' };
+	if (!enabled) return info;
+
+	info.lastUpdate = lastUpdate(RUN_DIR + '/' + id + '.update');
+	// Newest first, so the latest outcome wins over older errors or successes.
+	let lines = split(readTail(LOG_DIR + '/' + id + '.log'), '\n');
+	let seen = false;
+	for (let i = length(lines) - 1; i >= 0 && !(seen && info.lastIp); i--) {
+		let o = outcome(lines[i]);
+		if (o) {
+			if (o.ip) info.lastIp = o.ip;
+			if (!seen) {
+				if (o.state == 'refused') o = providerAnswer(readTail(RUN_DIR + '/' + id + '.dat'));
+				info.state = o.state;
+				info.error = o.error;
+				seen = true;
+			}
+		} else if (!info.lastIp) {
+			// Nothing had to be sent: the name already has the address of this router.
+			let m = match(lines[i], /registered ip '([0-9a-fA-F.:]{2,45})' detected/i);
+			if (m) {
+				info.lastIp = validIp(m[1]);
+				if (!seen && info.lastIp) {
+					info.state = 'ok';
+					seen = true;
+				}
+			}
+		}
+	}
+	return info;
+}
+
+if (ARGV[0] == 'list') out(METHODS);
+if (ARGV[0] != 'call' || ARGV[1] != 'status') out({ ok: false, error: 'usage' });
+
+let c = cursor('/etc/config');
+let all = c.get_all('ddns');
+c.unload('ddns');
+if (type(all) != 'object') out({ ok: true, services: {} });
+
+let services = {};
+for (let id, sec in all) {
+	if (type(sec) == 'object' && sec['.type'] == 'service' && match(id, SECTION_RE)) {
+		services[id] = parseService(id, sec);
+	}
+}
+out({ ok: true, services: services });

@@ -76,16 +76,19 @@ test('@mutate @snapmore FIRM-01 the download window: passphrase, none, Cancel', 
   page.on('download', (d) => files.push(d.suggestedFilename()));
   const panel = snapshotPanel(page);
   const ask = page.getByRole('dialog', { name: 'Download snapshot' });
+  const had = snapshotIds(DUT);
   await panel.getByRole('button', { name: 'Take snapshot + download' }).click();
   await expect(ask).toBeVisible({ timeout: 60_000 });
-  const id = snapshotIds(DUT).find((x) => readSnapshot(DUT, x).label === 'Before upgrade');
+  const ids = snapshotIds(DUT);
+  const id = ids.find((x) => !had.includes(x)) ?? ids.at(-1)!;
   expect(id, 'the new snapshot').toBeTruthy();
   await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(ask).toHaveCount(0);
   await page.waitForTimeout(3000);
   expect(files).toEqual([]);
   expect(snapshotIds(DUT)).toContain(id);
-  await expect(panel.locator('.snp-list li').filter({ hasText: 'Before upgrade' }).first()).toBeVisible();
+  const row = panel.locator('.snp-list li').nth(ids.indexOf(id));
+  await expect(row).toContainText('Before upgrade');
   proof('FIRM-01', 'Cancel keeps the snapshot on the router and saves no file');
   expect(
     sh(
@@ -95,7 +98,6 @@ test('@mutate @snapmore FIRM-01 the download window: passphrase, none, Cancel', 
   ).toEqual(['drwx------', '-rw-------', 'root']);
   proof('FIRM-01', 'the snapshot on the router is readable by root only');
 
-  const row = panel.locator('.snp-list li').filter({ hasText: 'Before upgrade' }).first();
   await row.getByRole('button', { name: 'Download' }).click();
   const go = ask.getByRole('button', { name: 'Download encrypted' });
   await ask.getByLabel('Passphrase', { exact: true }).fill(PASS);
@@ -308,14 +310,19 @@ test('@mutate @snapmore FIRM-04 five are kept, and a full storage', async ({ pag
 
   const before = sh(DUT, 'cd /etc/flux/snapshots && md5sum *.json');
   touch('full');
-  fillFlash(DUT);
+  const filledFree = fillFlash(DUT);
+  console.log(`FIRM-04 after fillFlash: ${filledFree} KB free`);
   await expect(take).toBeEnabled({ timeout: 30_000 });
   await take.click();
   const no = page
     .locator('.toast-error, .toast.error, .toast')
     .filter({ hasText: /refused|space|full|Could not/i })
     .first();
-  await expect(no).toBeVisible({ timeout: 60_000 });
+  if (!(await no.waitFor({ state: 'visible', timeout: 60_000 }).then(() => true, () => false))) {
+    const seen = await page.locator('.toast').allInnerTexts().catch(() => []);
+    console.log(`FIRM-04 no matching toast; toasts=${JSON.stringify(seen)}, free=${freeKb(DUT)} KB, snaps=${snapshotIds(DUT).length}`);
+  }
+  await expect(no).toBeVisible({ timeout: 1_000 });
   const text = await no.innerText();
   const free = freeKb(DUT);
   const names = sh(DUT, 'ls -A /etc/flux/snapshots')

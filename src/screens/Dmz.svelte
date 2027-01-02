@@ -7,6 +7,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import { loadDmz, loadForwardContext, repairForwardOrder, setDmz, clearDmz, type DmzState } from '../lib/firewall';
   import { routerPortLabel } from '../lib/dmzRules';
+  import { loadReservations, reserveIp, type Reservation } from '../lib/devices';
   import { getClients, type Client } from '../lib/net';
   import { isIpv4 } from '../lib/validate';
   import { failText, toast } from '../lib/toast';
@@ -16,6 +17,7 @@
 
   let data: DmzState = $state({ enabled: false, host: '', redirectId: null });
   let clients = $state<Client[]>([]);
+  let reservations = $state<Reservation[]>([]);
   let host = $state('');
   /** Ports of the router itself that a DMZ from LuCI or an older Flux takes. */
   let lost = $state('');
@@ -23,12 +25,22 @@
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
+  const dmzClient = $derived(clients.find((c) => c.ip === data.host));
+  const dmzOffline = $derived(Boolean(data.enabled && !dmzClient));
+  const dmzDynamic = $derived(
+    Boolean(data.enabled && dmzClient?.mac && !reservations.some((r) => r.ip === data.host || r.mac.toUpperCase() === dmzClient.mac.toUpperCase()))
+  );
 
   async function load() {
     loading = true;
     try {
       let context;
-      [data, clients, context] = await Promise.all([loadDmz(), getClients().catch(() => []), loadForwardContext()]);
+      [data, clients, context, reservations] = await Promise.all([
+        loadDmz(),
+        getClients().catch(() => []),
+        loadForwardContext(),
+        loadReservations().catch(() => [])
+      ]);
       lost = context.lost.map(routerPortLabel).join(', ');
       host = data.host || '';
       hostOrig = host;
@@ -69,6 +81,18 @@
       startRollbackConfirm('DMZ', { configs: ['firewall'], onKeep: load, onRevert: load });
     } catch (e) {
       toast(failText('Could not change the order', e), 'error');
+    } finally {
+      busy = false;
+    }
+  }
+  async function fixAddress() {
+    if (!dmzClient?.mac || !data.host) return;
+    busy = true;
+    try {
+      await reserveIp(dmzClient.mac, data.host, dmzClient.name || '', null);
+      startRollbackConfirm('Fixed address for ' + data.host, { configs: ['dhcp'], onKeep: load, onRevert: load });
+    } catch (e) {
+      toast(failText('Could not reserve fixed address', e), 'error');
     } finally {
       busy = false;
     }
@@ -118,6 +142,23 @@
       {/if}
 
       {#if data.enabled}
+        {#if dmzOffline}
+          <Notice class="u-mb-10">
+            <b>{tr('dmz.hostOffline', 'This device is offline right now.')}</b>
+            {tr('dmz.hostOfflineWhy', 'If it does not have a fixed address, another device may get this address and be exposed to the internet.')}
+          </Notice>
+        {/if}
+        {#if dmzDynamic}
+          <Notice class="u-mb-10">
+            <b>{tr('dmz.hostDynamic', 'This device does not have a fixed address.')}</b>
+            {tr('dmz.hostDynamicWhy', 'Its address can change after a restart, exposing another device instead. Reserve a fixed address for it.')}
+            {#snippet action()}
+              {#if !$session.readOnly}
+                <button class="btn sm" type="button" disabled={busy} onclick={fixAddress}>{tr('dmz.setFixedAddress', 'Set fixed address')}</button>
+              {/if}
+            {/snippet}
+          </Notice>
+        {/if}
         <Facts class="u-mb-14">
           <dt>{tr('dmz.exposedIp', 'Exposed IP')}</dt><dd>{data.host}</dd>
           {#if clients.find((c) => c.ip === data.host)}

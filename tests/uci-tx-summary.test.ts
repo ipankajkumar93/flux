@@ -18,6 +18,7 @@ test('summarizeUciChanges: set / add / remove / delete / other, with secrets mas
       ['set', 'newsec', null, null],
       ['add', 'cfg123', 'wifi-iface'],
       ['add', 'cfg124'],
+      ['set', 'seg_test', 'dhcp'],
       ['remove', 'sec', 'ssid'],
       ['remove', 'sec', 'weird'],
       ['delete', 'sec'],
@@ -40,6 +41,7 @@ test('summarizeUciChanges: set / add / remove / delete / other, with secrets mas
       ['wireless', 'set', '(empty)', 'Added newsec in wireless'],
       ['wireless', 'add', 'wifi-iface', 'Created wifi-iface "cfg123" in wireless'],
       ['wireless', 'add', '', 'Created section "cfg124" in wireless'],
+      ['wireless', 'add', 'dhcp', 'Created dhcp "seg_test" in wireless'],
       ['wireless', 'remove', null, 'Removed Wi-Fi name (SSID) from "sec"'],
       ['wireless', 'remove', null, 'Removed weird from "sec"'],
       ['wireless', 'remove', null, 'Deleted "sec" from wireless'],
@@ -48,7 +50,7 @@ test('summarizeUciChanges: set / add / remove / delete / other, with secrets mas
       ['network', 'set', 'dhcp', 'Connection type on "" set to dhcp']
     ]
   );
-  assert.equal(lines[9]?.option, undefined, 'deleting a whole section names no option');
+  assert.equal(lines[10]?.option, undefined, 'deleting a whole section names no option');
   assert.ok(!JSON.stringify(lines).includes('Secret-Pass-1!'), 'a Wi-Fi password never reaches the summary');
 });
 

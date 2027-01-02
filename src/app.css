@@ -11,6 +11,8 @@
   src:url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
 }
 :root{
+  /* Motion: small things / blocks and windows. */
+  --move-fast:.16s; --move:.22s; --ease-out:cubic-bezier(.22,1,.36,1);
   --brand-dot:#22d3ee; /* the Flux logo's cyan dot (site/logo-mark.svg); same in both themes */
   --bg:#f6f3ec; --panel:#fcfbf8; --panel-2:#efeae0; --rail:#faf8f3; --topbar:#faf8f3;
   --line:#e3ddd2; --line-soft:#ece7dd; --line-strong:#d4cdc0;
@@ -457,6 +459,28 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .cname .mi svg{width:17px;height:17px;color:var(--ink-dim)}
 .cname b{font-weight:600}
 .cname small{display:block;color:var(--muted);font-size:12px;font-family:var(--font-body)}
+/* 3-column router / access-point status table matching BeaconsList (placed after .clients so overrides win cleanly). */
+.ap-tbl-wrap{overflow-x:auto;border-top:1px solid var(--line)}
+.ap-tbl-box{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.clients.ap-tbl tbody tr,.clients.ap-tbl tbody tr:not(.sel):hover{background:transparent;cursor:default}
+.clients.ap-tbl th:nth-child(2),.clients.ap-tbl td:nth-child(2){width:1%;white-space:nowrap}
+.clients.ap-tbl th:first-child,.clients.ap-tbl td:first-child{width:28%;min-width:170px}
+.clients.ap-tbl td{vertical-align:middle}
+.ap-id-text{min-width:0}
+.ap-id-text b{overflow-wrap:break-word}
+@media (max-width:760px){
+  .ap-tbl-wrap{overflow:visible}
+  .clients.ap-tbl,.clients.ap-tbl tbody{display:block;width:100%}
+  .clients.ap-tbl thead{display:none}
+  .clients.ap-tbl tbody{display:flex;flex-direction:column;gap:10px;padding:12px 14px}
+  .ap-tbl-box .clients.ap-tbl tbody{padding:10px}
+  .clients.ap-tbl tbody tr,.clients.ap-tbl tbody tr:not(.sel):hover{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 12px;padding:12px 14px;border-radius:12px;border:1px solid var(--line-soft);background:var(--panel-2)}
+  .clients.ap-tbl tbody td,.clients.ap-tbl tbody td:first-child,.clients.ap-tbl tbody td:nth-child(2){padding:0;border:0;width:auto;min-width:0}
+  .clients.ap-tbl tbody td:nth-child(3){grid-column:1 / -1}
+}
+@media (max-width:420px){
+  .clients.ap-tbl tbody tr,.clients.ap-tbl tbody tr:not(.sel):hover{grid-template-columns:minmax(0,1fr)}
+}
 .sig{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
 .sig i{width:3px;background:var(--line);border-radius:1px}
 .sig i.on{background:var(--dot-good)}
@@ -472,12 +496,33 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .seg-inline button{padding:7px 14px}
 .seg-inline button:disabled{opacity:.6;cursor:not-allowed}
 .seg-glider{position:absolute;top:0;left:0;z-index:0;border-radius:9px;background:var(--panel);box-shadow:inset 0 0 0 2px var(--accent),var(--shadow-sm);pointer-events:none;opacity:0;transition:transform .25s cubic-bezier(.22,1,.36,1),width .25s cubic-bezier(.22,1,.36,1),height .22s cubic-bezier(.22,1,.36,1),opacity .15s}
-.page-enter{animation:page-in .22s cubic-bezier(.22,1,.36,1)}
 .main > .page-enter,.main > .page-enter > .page-enter{flex:1 0 auto;display:flex;flex-direction:column;min-width:0}
 .main .page-enter > :not(details.adv):has(+ details.adv){margin-bottom:18px}
 .main .page-enter > details.adv{width:100%;margin-top:auto!important}
 .main .page-enter > details.adv ~ details.adv{margin-top:12px!important}
-@keyframes page-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+/* Motion: whatever opens fades in and moves a few pixels into place. Once, per block, never the same thing twice.
+   One keyframe with `translate` and `scale`: they add to an element's own `transform` (tooltips and bars are placed with it).
+   Every rule sets both --in-* (they are inherited). Closing: `closing` in uiMotion.ts. Less motion: the rule further down. */
+@keyframes flux-in{from{opacity:0;translate:var(--in-move,0 0);scale:var(--in-scale,1)}}
+@keyframes flux-out{to{opacity:0}}
+@keyframes flux-slide-out{to{opacity:0;translate:28px 0}}
+:where(.page-enter)>:where(:not(.page-enter)){--in-move:0 6px;--in-scale:1;animation:flux-in var(--move) var(--ease-out) backwards}
+/* A page part inside a block that comes in itself only fades. */
+:where(.page-enter>:not(.page-enter) .page-enter)>:where(*){--in-move:0 0}
+/* Another tab, or the real thing after the grey bars (uiMotion.ts): a name of its own, so it also runs on a block that came in before. */
+@keyframes flux-reveal{from{opacity:0;translate:0 6px}}
+.flux-reveal{animation:flux-reveal var(--move) var(--ease-out) backwards}
+details[open]>:not(summary){--in-move:0 -4px;--in-scale:1;animation:flux-in var(--move-fast) var(--ease-out) backwards}
+.overlay,.sw-backdrop,.drawer-back{--in-move:0 0;--in-scale:1;animation:flux-in var(--move-fast) ease-out backwards}
+.dlg,.cmdbox,.sw-dialog{--in-move:0 10px;--in-scale:.98;animation:flux-in var(--move) var(--ease-out) backwards}
+.drawer{--in-move:28px 0;--in-scale:1;animation:flux-in var(--move) var(--ease-out) backwards}
+.notif-pop,.dev-pop,.mode-pop{--in-move:0 -4px;--in-scale:.985;transform-origin:top;animation:flux-in var(--move-fast) var(--ease-out) backwards}
+.help-float,.bartip{--in-move:0 3px;--in-scale:1;animation:flux-in var(--move-fast) var(--ease-out) backwards}
+.help-float.below{--in-move:0 -3px}
+.unsaved-bar,.to-top{--in-move:0 12px;--in-scale:1;animation:flux-in var(--move) var(--ease-out) backwards}
+.flux-closing,.flux-closing *{animation:none;pointer-events:none}
+.flux-closing{animation:flux-out .13s ease-in forwards}
+.flux-closing>.drawer{animation:flux-slide-out .13s ease-in forwards}
 .form-row{display:grid;grid-template-columns:284px minmax(0,1fr);gap:18px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line-soft)}
 .form-row:last-child,
 .form-row:has(+ .form-actions),
@@ -585,7 +630,8 @@ body:has(.unsaved-bar) .to-top{bottom:134px}
 :root[data-theme="dark"] .link-btn{color:#7aa3f2}
 
 .unsaved-bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:8px 10px;max-width:calc(100vw - 24px);padding:10px 14px;background:var(--panel);border:1px solid var(--accent);border-radius:14px;box-shadow:0 16px 40px -10px rgba(0,0,0,.35);z-index:110;font-size:14px}
-.nav-backdrop{position:fixed;inset:0;background:rgba(10,14,24,.45);z-index:55;display:none}
+.nav-backdrop{position:fixed;inset:0;background:rgba(10,14,24,.45);z-index:55;display:none;opacity:0;pointer-events:none;transition:opacity .22s cubic-bezier(.22,1,.36,1)}
+.nav-backdrop.open{opacity:1;pointer-events:auto}
 @media (max-width:820px){.nav-backdrop{display:block}}
 
 .home-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}
@@ -784,13 +830,15 @@ body:has(.unsaved-bar) .to-top{bottom:134px}
 .port-lbl .pname{color:var(--ink-dim)}
 .port-lbl .pname.is-wan{color:var(--accent)}
 .port-lbl .pspd{color:var(--pcol)}
-.port-detail{margin-top:12px;padding:12px 14px;border-radius:11px;border:1px solid var(--line);background:var(--panel-2);display:grid;gap:6px;animation:page-in .16s ease}
+.port-detail{margin-top:12px;padding:12px 14px;border-radius:11px;border:1px solid var(--line);background:var(--panel-2);display:grid;gap:6px;--in-move:0 6px;--in-scale:1;animation:flux-in var(--move-fast) var(--ease-out)}
 .port-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:6px;border-bottom:1px dashed var(--line)}
 
 .drawer-back{position:fixed;inset:0;background:rgba(10,14,24,.42);z-index:95;display:flex;justify-content:flex-end}
 .drawer{width:min(420px,96vw);height:100%;background:var(--panel);border-left:1px solid var(--line);box-shadow:-20px 0 60px -20px rgba(0,0,0,.4);overflow-y:auto;padding:22px;display:flex;flex-direction:column;gap:14px}
 
-.skel{height:16px;border-radius:8px;background:linear-gradient(90deg,var(--panel-2),var(--line-soft),var(--panel-2));background-size:200% 100%;animation:skel 1.4s infinite}
+.skel{height:16px;border-radius:8px;background:linear-gradient(90deg,var(--panel-2),var(--line-soft),var(--panel-2));background-size:200% 100%;animation:skel 1.4s infinite,flux-skel var(--move) ease-out .1s backwards}
+/* A quick answer never shows the grey bars. */
+@keyframes flux-skel{from{opacity:0}}
 @keyframes skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
 /* ---- Traffic ---- */
@@ -828,7 +876,7 @@ body:has(.unsaved-bar) .to-top{bottom:134px}
   .form-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0}
   .tiles{grid-template-columns:repeat(2,1fr)}
   .brandbar{display:none}
-  .sidebar{position:fixed;top:0;left:0;bottom:0;width:264px;z-index:60;transform:translateX(-100%);transition:transform .22s;padding-top:16px}
+  .sidebar{position:fixed;top:0;left:0;bottom:0;width:264px;z-index:60;transform:translateX(-100%);transition:transform .24s cubic-bezier(.22,1,.36,1),box-shadow .24s ease;padding-top:16px}
   .sidebar.open{transform:none;box-shadow:30px 0 80px -30px rgba(0,0,0,.4)}
   .hamburger{display:inline-flex}
   /* phone topbar: tighter row; model name ellipsizes; the internet pill is dropped (the Map tiles show it) */

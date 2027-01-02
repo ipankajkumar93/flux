@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hostnameProblem, isDnsmasqServer, isCidr6, isSafeUciText } from '../src/lib/validate';
+import { readSource } from './helpers/source';
 
 test('hostnameProblem: RFC 1123 router hostname', () => {
   for (const ok of ['OpenWrt', 'living-room-ap', 'r1', 'a'.repeat(63)]) assert.equal(hostnameProblem(ok), '', ok);
-  for (const bad of ['', 'has space', 'under_score', '-lead', 'trail-', 'a'.repeat(64), 'dot.ted', 'üml']) {
+  for (const bad of ['', 'has space', 'under_score', '-lead', 'trail-', '-', 'a'.repeat(64), 'dot.ted', 'üml']) {
     assert.notEqual(hostnameProblem(bad), '', bad);
   }
+});
+
+test('HW-189: ApAdminTab reuses shared hostnameProblem and guards missing adminSys', () => {
+  const src = readSource('src/components/apDetail/ApAdminTab.svelte');
+  assert.match(src, /hostnameProblem\(/);
+  assert.doesNotMatch(src, /\^\[a-zA-Z0-9-\]\+\$/);
+  assert.match(src, /LoadFailed/);
 });
 
 test('isDnsmasqServer: dnsmasq `server` syntax', () => {

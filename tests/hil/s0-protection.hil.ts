@@ -49,6 +49,7 @@ test.afterEach(() => {
   dropPackages(pkgs, ['adblock', 'banip', 'adguardhome', WG_PKG], ['/etc/adblock', '/etc/banip', '/etc/adguardhome']);
   dropPackages(pkgsPeer, [WG_PKG]);
   putBoth(before);
+  trySh(DUT, 'rm -f /tmp/dnsmasq.*.d/adb_list.*');
   sh(DUT, '/etc/init.d/dnsmasq restart; sleep 3; true');
   expect(askDns(AD), 'names resolve as before').toBe('address');
 });
@@ -133,7 +134,11 @@ test('@mutate @prot PROT-01 Ad blocking reaches the LAN, the guest network and t
       'cat > /tmp/hil-lease.sh; chmod +x /tmp/hil-lease.sh',
       '#!/bin/sh\n[ "$1" = bound ] && echo "DNS:$dns"\ntrue\n'
     );
-    const lease = sh(DUT, 'udhcpc -i hilsta -n -q -t 5 -T 3 -s /tmp/hil-lease.sh 2>&1; true');
+    // -B requests broadcast ACK on virtual STA→AP→br-lan path; dump dnsmasq log if lease fails (PROT-01).
+    const lease = sh(DUT, 'udhcpc -B -i hilsta -n -q -t 5 -T 3 -s /tmp/hil-lease.sh 2>&1; true');
+    if (!new RegExp(`DNS:${DUT}\\b`).test(lease)) {
+      console.log('PROT-01 dnsmasq log:', trySh(DUT, 'logread -e dnsmasq | tail -20'));
+    }
     expect(lease, 'the client of the access point is told to ask the Gateway').toMatch(new RegExp(`DNS:${DUT}\\b`));
   } finally {
     releaseProbe(DUT);

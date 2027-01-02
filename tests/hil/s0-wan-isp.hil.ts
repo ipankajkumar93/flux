@@ -28,7 +28,7 @@ import {
 } from './lib/ispLine';
 import { proof } from './lib/proof';
 import { expectRefused } from './lib/refused';
-import { GW, configSnapshot, sh, trySh, uciGet, waitFor } from './lib/router';
+import { AP, GW, configSnapshot, sh, trySh, uciChanges, uciGet, waitFor } from './lib/router';
 import { openRoute, pickTab } from './lib/ui';
 import {
   applyButton,
@@ -41,6 +41,7 @@ import {
   openWan,
   reloadWan,
   review,
+  unfold,
   wanDevice
 } from './lib/wanForm';
 
@@ -239,9 +240,29 @@ test('@mutate @isp WAN-08 MTU: limits, the size on the device, large packets, em
     () => cancelReview(page)
   );
   proof('WAN-08', '575, 9001, 0 and text are refused, nothing written');
-  const passes = (size: number) =>
-    trySh(GW, `ping -c 2 -W 2 -M do -s ${size - 28} ${PUBLIC_NET.ip} >/dev/null 2>&1 && echo y`) === 'y';
+  // OpenWrt BusyBox ping has no -M do and traceroute -4 -F does not enforce DF at MTU 1280 here:
+  // drop fragmented IPv4 packets on R2's ISP interface so 1280 passes intact and 1281 is dropped on the wire.
+  const passes = (size: number) => {
+    sh(
+      AP,
+      `nft delete table inet hil_isp_frag 2>/dev/null || true
+nft -f - <<'EOF'
+table inet hil_isp_frag {
+  chain dropfrag {
+    type filter hook prerouting priority -450;
+    iifname "hilisp*" ip frag-off & 0x3fff != 0 drop;
+  }
+}
+EOF`
+    );
+    try {
+      return trySh(GW, `ping -c 2 -W 2 -s ${size - 28} ${PUBLIC_NET.ip} >/dev/null 2>&1 && echo y`, 15_000) === 'y';
+    } finally {
+      trySh(AP, 'nft delete table inet hil_isp_frag 2>/dev/null; true');
+    }
+  };
   for (const size of [576, 1280, 1500]) {
+    await unfold(page);
     await field(page, 'MTU').fill(String(size));
     await applyWan(page);
     const s = await wanOnline(PUBLIC_NET);
@@ -253,6 +274,7 @@ test('@mutate @isp WAN-08 MTU: limits, the size on the device, large packets, em
     }
   }
   proof('WAN-08', '576, 1280 and 1500 are on the device after Apply');
+  await unfold(page);
   await field(page, 'MTU').fill('');
   await applyWan(page);
   await wanOnline(PUBLIC_NET);
@@ -292,7 +314,8 @@ test('@mutate @isp WAN-10 Line lost and back, lease renewed, provider silent for
   await openRoute(page, 'connection-vlan');
   await expect(livePanel(page)).toContainText('Connected');
   const events = () => sh(GW, 'cat /tmp/flux-wan-events.jsonl 2>/dev/null; true').split('\n').filter(Boolean);
-  const nEvents = events().length;
+  // /tmp/flux-wan-events.jsonl is capped at 200 lines: anchor on the last seen line instead of array length.
+  const lastBefore = events().at(-1) ?? '';
   cable(false);
   expect(await waitFor(() => !wanState().up, 30_000), 'netifd sees the line go').toBe(true);
   await expect(livePanel(page), 'the open page shows it by itself').toContainText('Disconnected', { timeout: 60_000 });
@@ -301,8 +324,10 @@ test('@mutate @isp WAN-10 Line lost and back, lease renewed, provider silent for
   cable(true);
   await wanOnline(PUBLIC_NET, 90_000);
   proof('WAN-10', 'line back: online again by itself, no restart');
-  const news = events()
-    .slice(nEvents)
+  const allEvents = events();
+  const anchor = lastBefore ? allEvents.lastIndexOf(lastBefore) : -1;
+  const news = allEvents
+    .slice(anchor + 1)
     .map((l) => JSON.parse(l) as { iface: string; action: string; durationSec: number })
     .filter((e) => e.iface === 'wan');
   expect(
@@ -401,6 +426,8 @@ test('@mutate @isp WAN-13 Which DNS servers are asked: provider, Internet page, 
   await openRoute(page, 'local-network/dns-local-names');
   await preset('Google (8.8.8.8)').click();
   await main(page).getByRole('button', { name: 'Save DNS', exact: true }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'DNS settings saved' }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(main(page).getByRole('button', { name: 'Save DNS', exact: true })).toBeEnabled({ timeout: 30_000 });
   expect(await waitFor(() => uciGet(GW, 'dhcp.@dnsmasq[0].server').includes('8.8.8.8'), 60_000), 'saved').toBe(true);
   await page.waitForTimeout(5000);
   await asked(['8.8.8.8', '8.8.4.4'], 'DNS page');
@@ -421,6 +448,8 @@ test('@mutate @isp WAN-13 Which DNS servers are asked: provider, Internet page, 
   const keep = page.getByRole('dialog').getByRole('button', { name: /^Keep changes/ });
   await expect(keep).toBeEnabled({ timeout: 90_000 });
   await keep.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 60_000 });
+  expect(await waitFor(() => uciChanges(GW) === '', 60_000), 'Option 6 confirmed and nothing left staged').toBe(true);
   expect(await waitFor(() => uciGet(GW, 'dhcp.lan.dhcp_option').includes('6,94.140.14.14'), 30_000)).toBe(true);
   // What dnsmasq really hands out: its running configuration.
   expect(

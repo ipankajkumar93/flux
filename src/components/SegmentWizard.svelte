@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { tr } from '../lib/i18n';
   // Network segment wizard: Purpose → Connect (Wi-Fi, ports, network settings, access rules) → Review,
   // applied under a 60 s router rollback. Steps live in ./segmentWizard/, logic in lib/segmentWizard*.ts.
@@ -98,7 +98,8 @@
     }
     busy = true;
     try {
-      await applySegmentWizard({ form, editing, stagedPreview, radios: editRadioList, onSaved, onSettled });
+      const ok = await applySegmentWizard({ form, editing, stagedPreview, radios: editRadioList, onSaved, onSettled });
+      if (ok) stagedPreview = false;
     } finally {
       busy = false;
     }
@@ -106,12 +107,17 @@
 
   async function handleCancel() {
     if (stagedPreview) {
+      stagedPreview = false;
       busy = true;
-      await discardSegmentStagedChanges();
+      await discardSegmentStagedChanges().catch(() => {});
       busy = false;
     }
     onClose();
   }
+
+  onDestroy(() => {
+    if (stagedPreview) void discardSegmentStagedChanges().catch(() => {});
+  });
 </script>
 
 {#if open}
@@ -133,15 +139,6 @@
       {/if}
       <SwNetworkSettings bind:form inventory={snapshot.inventory} open={hasNetworkSettingsError(stepErrors)} />
       <SwAccessRules bind:form />
-
-      {#if stepErrors.length}
-        <Notice class="u-m-0" role="status">
-          <strong>{tr('segmentWizard.toContinue', 'To continue:')}</strong>
-          <ul class="u-m-4-0-0 u-pl-18">
-            {#each stepErrors as e, i (i)}<li>{e}</li>{/each}
-          </ul>
-        </Notice>
-      {/if}
     {:else}
       <SwReviewStep
         {form}
@@ -153,6 +150,14 @@
         {diffLines}
         onToggleTech={() => void toggleTechnicalPreview()}
       />
+    {/if}
+    {#if step < 2 && stepErrors.length}
+      <Notice class="u-m-0 sw-errors" role="status">
+        <strong>{tr('segmentWizard.toContinue', 'To continue:')}</strong>
+        <ul class="u-m-4-0-0 u-pl-18">
+          {#each stepErrors as e, i (i)}<li>{e}</li>{/each}
+        </ul>
+      </Notice>
     {/if}
   </SwDialog>
 {/if}

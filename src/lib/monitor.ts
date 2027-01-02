@@ -69,6 +69,8 @@ export interface SpeedTestResult {
   upMbps: number;
   pingMs: number;
   loadedPingMs: number;
+  cpuPct?: number | undefined;
+  iface?: string | undefined;
 }
 
 export interface MonitorSnapshot {
@@ -84,6 +86,7 @@ export interface MonitorSnapshot {
   wanUp: boolean;
   wanIface: string;
   wanUptimeSec: number;
+  sqmActive?: boolean | undefined;
 }
 
 export interface DowntimeSummary {
@@ -195,6 +198,8 @@ export function normSpeed(input: unknown): SpeedTestResult | null {
   const upMbps = Number(raw.upMbps);
   if (!Number.isFinite(ts) || ts <= 0 || !Number.isFinite(downMbps)) return null;
   const backend = raw.backend === 'iperf3' || raw.backend === 'cli' || raw.backend === 'http' ? raw.backend : 'netperf';
+  const cpuRaw = raw.cpuPct != null && Number.isFinite(Number(raw.cpuPct)) ? Math.max(0, Math.min(100, Math.round(Number(raw.cpuPct)))) : undefined;
+  const ifaceRaw = typeof raw.iface === 'string' && /^[A-Za-z0-9._@-]{1,32}$/.test(raw.iface.trim()) ? raw.iface.trim() : undefined;
   return {
     ts,
     backend,
@@ -202,7 +207,9 @@ export function normSpeed(input: unknown): SpeedTestResult | null {
     downMbps: Math.max(0, downMbps),
     upMbps: Math.max(0, Number.isFinite(upMbps) ? upMbps : 0),
     pingMs: Math.max(0, Number(raw.pingMs) || 0),
-    loadedPingMs: Math.max(0, Number(raw.loadedPingMs) || 0)
+    loadedPingMs: Math.max(0, Number(raw.loadedPingMs) || 0),
+    ...(cpuRaw !== undefined ? { cpuPct: cpuRaw } : {}),
+    ...(ifaceRaw ? { iface: ifaceRaw } : {})
   };
 }
 
@@ -312,10 +319,11 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       speedCronTime: isValidHHMM(cfgRaw.speedCronTime || '') ? (cfgRaw.speedCronTime ?? '').trim() : '04:15'
     };
 
-    const events = st.events
+    const parsedEvents = st.events
       .map(normEvent)
-      .filter((x): x is WanEvent => x !== null)
-      .sort((a, b) => b.ts - a.ts);
+      .filter((x): x is WanEvent => x !== null);
+    // flux.monitor emits events newest-first in write order; preserve that across clock jumps (SPD-04).
+    const events = st.eventsOrdered ? parsedEvents : parsedEvents.sort((a, b) => b.ts - a.ts);
     const results = st.results
       .map(normSpeed)
       .filter((x): x is SpeedTestResult => x !== null)
@@ -349,7 +357,8 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       job,
       wanUp: Boolean(wan?.up),
       wanIface: String((wan as WanFields | null)?.iface || 'wan'),
-      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
+      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0,
+      sqmActive: Boolean(caps.sqmActive)
     };
   } catch {
     const wan = await wanPromise;
@@ -365,7 +374,8 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       job: { running: false },
       wanUp: Boolean(wan?.up),
       wanIface: String((wan as WanFields | null)?.iface || 'wan'),
-      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
+      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0,
+      sqmActive: false
     };
   }
 }

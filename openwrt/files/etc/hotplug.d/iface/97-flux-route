@@ -1,0 +1,6 @@
+#!/bin/sh
+# An interface went down: if it was a VPN that carried all traffic, the internet route of the line is gone with it
+# (OpenWrt 25.12.7). Put it back. The reasons are in /usr/libexec/flux/default-route.uc.
+[ "$ACTION" = "ifdown" ] && [ -x /usr/libexec/flux/default-route.uc ] || exit 0
+[ "$INTERFACE" = loopback ] || /usr/libexec/flux/default-route.uc >/dev/null 2>&1
+exit 0

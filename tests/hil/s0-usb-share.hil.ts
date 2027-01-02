@@ -48,7 +48,7 @@ test.afterAll(() => {
 });
 
 async function open(page: Page): Promise<void> {
-  if (page.url().includes('#usb-storage')) await page.reload();
+  if (page.url().includes('usb-storage')) await page.reload();
   else await openRoute(page, 'usb-storage');
   await expect(card(page, 'Attached storage')).toBeVisible({ timeout: 10_000 });
 }

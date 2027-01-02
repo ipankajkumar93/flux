@@ -181,6 +181,22 @@ def ui_files():
     return {f: n for f in sorted(glob.glob('src/**/*.svelte', recursive=True)) if (n := len(CONTROL.findall(open(f).read())))}
 
 
+def current_round():
+    """Step 1 or 4 of "Rounds" in the hand-over: what round.sh still has to run; None when no round is going on."""
+    going = False
+    for part in ('gw', 'adopted', 'gw-monitored', 'monitored'):
+        col, start, files = part.split('-')[0], f'AUDIT/hil-run/round-{part}.start', f'AUDIT/hil-run/round-{part}.txt'
+        if not (os.path.exists(start) and os.path.exists(files)):
+            continue
+        going, begun = True, os.path.getmtime(start)
+        names = [l.split()[0] for l in open(files) if l.strip() and not l.startswith('#')]
+        ran = lambda n: any(os.path.getmtime(f) > begun for f in glob.glob(f"AUDIT/hil-run/*-{col}-{re.sub('[^A-Za-z0-9]', '_', n[1:] if n[0] == '@' else 'f:' + n)}.json"))
+        left = [n for n in names if not ran(n)]
+        if left:
+            return f'`AUDIT/hil-run/round.sh {part}`: {len(left)} of {len(names)} files left (next: {left[0]}). Only find and write down, see "To do now".'
+    return 'every list begun so far has a result: go on with the next stage in "To do now".' if going else None
+
+
 def gateway_round():
     """Where the Gateway round is: the next step as text, or '' when every file of its order has a result."""
     try:
@@ -220,7 +236,7 @@ def handover(rows):
         done = {i: sum(role in db.get(i, {}).get('proven', {}).get(c, {}) for c in cases.get(i, [])) for i in mine}
         out.append(f"| {role} | {len(mine)} | {sum(bool(cases.get(i)) and done[i] == len(cases[i]) for i in mine)} | {sum(len(cases.get(i, [])) for i in mine)} | {sum(done.values())} |")
     failed = [i for i, r in rows.items() if state(r) == 'FAIL']
-    out += ['', '**Next step:** ' + (f'write the missing tests, starting with {short(todo)}.' if todo else gateway_round() or (f'take the drafts into use and run them: {short(drafts)}.' if drafts else 'run what is open: `npm run sheet -- --open`.'))]
+    out += ['', '**Next step:** ' + (current_round() or (f'write the missing tests, starting with {short(todo)}.' if todo else '') or gateway_round() or (f'take the drafts into use and run them: {short(drafts)}.' if drafts else 'run what is open: `npm run sheet -- --open`.'))]
     if failed:
         out.append(f'\n**Failed, to be fixed and run again:** {short(failed, 60)}.')
     faults = [f'- `{i}` {n[1]}' for i, r in rows.items() if (n := re.search(r'KNOWN FAULT (.+?)(?=\. |$)', r.get('note', '')))]

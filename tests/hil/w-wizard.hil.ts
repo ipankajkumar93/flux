@@ -5,9 +5,10 @@
 // Env: HIL_WZ_IP (router whose wizard is driven, default the Gateway).
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { GW, AP, sh, shIn, trySh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs } from './lib/router';
+import { GW, AP, sh, shIn, trySh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs, uciEquivalent, runningAps } from './lib/router';
 import { signIn, openRoute, keepChanges, clickIfShown, useGatewayPassword } from './lib/ui';
 import { probeWifi } from './lib/wifiClient';
+import { proof, type Role } from './lib/proof';
 
 test.describe.configure({ mode: 'default' });
 
@@ -17,6 +18,16 @@ const SNAP_DIR = 'tests/hil/.results/wizard';
 const role = (ip: string) => uciGet(ip, 'flux.mesh.role') || 'standalone';
 const mode = (ip: string) => uciGet(ip, 'flux.mesh.mode');
 const exportOf = (ip: string) => Object.fromEntries(CFGS.map((c) => [c, sh(ip, `uci export ${c}`)]));
+/** WZ1-WZ4 driven on R2: rows of their own while it is a standalone access point, none while it is in the mesh. */
+const prove = (row: string, what: string): void => {
+  if (IP === GW) proof(row, what, 'Gateway');
+  else if (role(AP) === 'standalone') proof(`${row}-AP`, what, 'Gateway');
+};
+const provePw = (what: string): void => {
+  const [row, as]: [string, Role] =
+    IP === GW ? ['WZ-PW', 'Gateway'] : mode(AP) === 'monitor' ? ['WZ-PW-MON', 'Monitored AP'] : ['WZ-PW-ADP', 'Adopted AP'];
+  proof(row, what, as);
+};
 
 /** SSIDs R2 (or R1, when R2 is driven) hears over the air: its own AP radio, else a short-lived scan interface. */
 function onAir(listener: string): string[] {
@@ -156,6 +167,21 @@ test('@mutate @wz WZ1 Wizard with nothing changed: "nothing to change", no confi
   }
   expect(await waitFor(() => uciChanges(IP) === '', 60_000)).toBe(true);
   expect(changedConfigs(before, configSnapshot(IP)), 'no /etc/config file changed').toEqual([]);
+  await expect(nothing, 'says so').toBeVisible();
+  prove('WZ1', 'nothing changed: says so, no settings file changes and nothing is staged');
+  if (startAp) {
+    await openRoute(page, 'beacons');
+    await expect(page.locator('.main tr').filter({ hasText: AP })).toContainText('In sync', { timeout: 60_000 });
+    expect(exportOf(AP)).toEqual(startAp);
+    proof('WZ1', 'also with an adopted access point: it stays in sync', 'Gateway');
+  }
+  if (IP === AP && role(AP) === 'standalone' && !(apSsids(AP).radio0 ?? apSsids(AP).radio1)) {
+    expect(internet).toContain('It works as an access point and gets its internet through the LAN');
+    await openWizard(page);
+    await main(page).getByRole('button', { name: '3. Wi-Fi' }).click();
+    await expect(main(page)).toContainText(/Wi-Fi is off on this router|All Wi-Fi bands are off now/);
+    prove('WZ1', 'Wi-Fi off and internet off are explained in their steps');
+  }
 });
 
 test('@mutate @wz WZ2 Wizard hostname + time zone + 2.4 GHz Wi-Fi name: Keep -> router, hostapd and the air follow; then back', async ({ page }) => {
@@ -189,20 +215,30 @@ test('@mutate @wz WZ2 Wizard hostname + time zone + 2.4 GHz Wi-Fi name: Keep -> 
     expect(await waitFor(() => /^ssid2?=.*FluxHIL-WZ/m.test(trySh(IP, 'cat /var/run/hostapd-phy0.conf') ?? ''), 60_000), 'hostapd runs it').toBe(true);
     expect(await waitFor(() => onAir(listener).includes(NEWSSID), 90_000, 10_000), `${listener} hears it`).toBe(true);
   }
+  const rest = CFGS.filter((c) => c !== 'system' && exportOf(IP)[c] !== start[c]);
+  if (IP === GW && wifiOn) proof('WZ2', 'name, time zone and Wi-Fi name are in the settings, in the kernel and on air', 'Gateway');
+  if (IP === AP && role(AP) === 'standalone') {
+    if (!wifiOn) expect(rest, 'only the system settings').toEqual([]);
+    if (!wifiOn) prove('WZ2', 'only the system settings change');
+    if (!wifiOn) prove('WZ2', 'its Wi-Fi settings stay byte-identical');
+  }
   if (IP === GW) {
     expect(sh(GW, 'ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1 && echo ok || echo down').trim(), 'uplink still up').toBe('ok');
+    proof('WZ2', 'the internet stays up', 'Gateway');
     if (startAp) {
       // Fresh tab: R2 is not trusted here (S-10), so the wizard must say it is Out of sync (HW-19),
       // then Beacons > Sync now (one click on the Gateway password) brings it along.
       await syncNow(page);
       expect(await waitFor(() => (apSsids(AP).radio0 ?? []).includes(NEWSSID), 180_000, 5000), 'Adopted AP follows').toBe(true);
       expect(uciChanges(AP)).toBe('');
+      proof('WZ2', 'the access point is reported Out of sync and follows with Sync now', 'Gateway');
     }
     // A client joins the new name on R1 (R2 as the Wi-Fi client).
     const bssid = sh(GW, "iw dev phy0-ap0 info | sed -n 's/^\\s*addr //p'").trim();
     const join = probeWifi(AP, 'phy0', NEWSSID, uciGet(GW, 'wireless.default_radio0.key'), 'psk', true, bssid);
     console.log('WZ2 join:', JSON.stringify(join).slice(0, 240));
     expect(join.joined && Boolean(join.lease), 'a client joins the new name and gets a lease').toBe(true);
+    proof('WZ2', 'a client joins under the new name and gets an address', 'Gateway');
   }
   // Back with the wizard.
   await page.reload();
@@ -216,6 +252,9 @@ test('@mutate @wz WZ2 Wizard hostname + time zone + 2.4 GHz Wi-Fi name: Keep -> 
     // Trusted in this tab now: the wizard's own sync brings R2 back without Sync now.
     expect(await waitFor(() => (apSsids(AP).radio0 ?? []).includes(ssid0), 180_000, 5000), 'AP follows back by itself').toBe(true);
   }
+  expect(CFGS.filter((c) => !uciEquivalent(exportOf(IP)[c]!, start[c]!)), 'the same settings again').toEqual([]);
+  expect(CFGS.filter((c) => exportOf(IP)[c] !== start[c]), 'every file as before').toEqual([]);
+  prove('WZ2', 'the way back leaves every file as before');
 });
 
 test('@mutate @wz WZ3 Wizard Revert now: the router goes back exactly', async ({ page }) => {
@@ -223,16 +262,23 @@ test('@mutate @wz WZ3 Wizard Revert now: the router goes back exactly', async ({
   test.skip(IP === AP && mode(AP) === 'adopt', 'Adopted AP: see WZ-ADOPTED');
   const before = exportOf(IP);
   await signIn(page, IP);
-  await runWizard(page, { hostname: 'FluxHIL-REVERT' });
+  const aps0 = runningAps(IP);
+  await runWizard(page, IP === GW ? { hostname: 'FluxHIL-REVERT', band: '2.4 GHz', ssid: 'FluxHIL-REV' } : { hostname: 'FluxHIL-REVERT' });
   const dlg = page.locator('[role="dialog"][aria-labelledby="ca-title"]');
   await expect(dlg).toBeVisible({ timeout: 180_000 });
   expect(uciGet(IP, 'system.@system[0].hostname'), 'applied while pending').toBe('FluxHIL-REVERT');
+  if (IP === GW) expect(await waitFor(() => runningAps(GW).includes('FluxHIL-REV'), 60_000), 'the new name was on air').toBe(true);
   await dlg.getByRole('button', { name: 'Revert now' }).click();
   await expect(page.locator('.toast').filter({ hasText: /reverted/i }).first()).toBeVisible({ timeout: 120_000 });
   expect(await waitFor(() => uciGet(IP, 'system.@system[0].hostname') !== 'FluxHIL-REVERT' && sh(IP, 'cat /proc/sys/kernel/hostname').trim() !== 'FluxHIL-REVERT', 90_000), 'hostname back, running too').toBe(true);
   expect(uciChanges(IP)).toBe('');
   const now = exportOf(IP);
   expect(CFGS.filter((c) => now[c] !== before[c]), 'configs exactly as before').toEqual([]);
+  prove('WZ3', 'Revert now: every settings file is exactly as before');
+  if (IP === GW) {
+    expect(await waitFor(() => runningAps(GW) === aps0, 120_000, 4000), 'the same networks on air').toBe(true);
+    proof('WZ3', 'the old name is on air again', 'Gateway');
+  }
 });
 
 test('@mutate @wz WZ4 Internet step on this router: what it offers matches how internet arrives; a refused choice stages nothing', async ({ page }) => {
@@ -246,6 +292,14 @@ test('@mutate @wz WZ4 Internet step on this router: what it offers matches how i
   const wanOff = uciGet(IP, 'network.wan.disabled') === '1';
   console.log(`WZ4 ${IP} sta-uplink=${sta} wan-disabled=${wanOff}; Internet step: ${text.split('\n').slice(0, 14).join(' | ')}`);
   writeFileSync(`${SNAP_DIR}/${IP}-internet-step.txt`, text);
+  if (IP === AP) {
+    const via = uciGet(AP, 'network.lan.gateway') || uciGet(AP, 'flux.mesh.gateway_ip');
+    await expect(m.getByRole('combobox', { name: /Internet connection type/ })).toHaveCount(0);
+    expect(text).toContain('gets its internet through the LAN');
+    expect(text, 'from which address').toContain(via);
+    expect(via).toBe(GW);
+    prove('WZ4', 'no internet choices; says that the internet comes through the LAN and from which address');
+  }
   if (sta) {
     await m.getByRole('combobox', { name: /Internet connection type/ }).selectOption({ label: 'PPPoE (ISP login)' }).catch(() => {});
     await m.getByLabel('PPPoE Username').fill('hil').catch(() => {});
@@ -256,6 +310,8 @@ test('@mutate @wz WZ4 Internet step on this router: what it offers matches how i
     await expect(page.locator('.toast').filter({ hasText: /PPPoE is not available on a Wi-Fi internet connection/ }).first()).toBeVisible({ timeout: 60_000 });
     expect(uciChanges(IP), 'nothing staged').toBe('');
     expect(exportOf(IP).network).toBe(start.network);
+    if (IP === GW) proof('WZ4', 'PPPoE on a Wi-Fi uplink is refused with the reason', 'Gateway');
+    if (IP === GW) proof('WZ4', 'nothing is staged', 'Gateway');
   }
 });
 
@@ -281,10 +337,19 @@ test('@mutate @wz WZ-ADOPTED Wizard on an Adopted AP: Internet via LAN, Wi-Fi + 
   await expect(main(page).getByRole('textbox', { name: 'Wi-Fi name (SSID)' })).toHaveCount(0);
   const [, summary] = await runWizard(page, { hostname: 'FluxHIL-AP' });
   expect(summary).toContain('Through the LAN (unchanged)');
+  proof('WZ-ADOPTED', 'country and Wi-Fi are shown as managed by the Gateway, the internet as coming through the LAN', 'Adopted AP');
   await keepChanges(page, 180_000);
   expect(await waitFor(() => uciChanges(AP) === '' && uciGet(AP, 'system.@system[0].hostname') === 'FluxHIL-AP', 60_000)).toBe(true);
   const now = exportOf(AP);
   expect(CFGS.filter((c) => c !== 'system' && now[c] !== before[c]), 'network/wireless/dhcp/firewall untouched').toEqual([]);
+  proof('WZ-ADOPTED', 'a new name changes the system settings only; network, wireless, dhcp and firewall stay byte-identical', 'Adopted AP');
+  const gwCtx = await page.context().browser()!.newContext({ ignoreHTTPSErrors: true });
+  const gw = await gwCtx.newPage();
+  await signIn(gw, GW);
+  await openRoute(gw, 'beacons');
+  await expect(gw.locator('.main tr').filter({ hasText: AP })).toContainText('In sync', { timeout: 60_000 });
+  await gwCtx.close();
+  proof('WZ-ADOPTED', 'the Gateway still sees it in sync', 'Adopted AP');
   // The Gateway still sees R2 in sync (its Wi-Fi profile was not touched).
   const nodes = sh(GW, `ubus call flux.mesh nodes '{"refresh":true}'`);
   console.log('WZ-ADOPTED Gateway view of R2:', (nodes.match(/"ip": "192\.168\.1\.2"[\s\S]{0,400}/)?.[0] ?? '').replace(/\s+/g, ' ').slice(0, 300));
@@ -294,6 +359,7 @@ test('@mutate @wz WZ-ADOPTED Wizard on an Adopted AP: Internet via LAN, Wi-Fi + 
   await keepChanges(page, 180_000);
   expect(await waitFor(() => uciChanges(AP) === '' && uciGet(AP, 'system.@system[0].hostname') === host0, 60_000)).toBe(true);
   expect(CFGS.filter((c) => exportOf(AP)[c] !== before[c]), 'exactly as before').toEqual([]);
+  proof('WZ-ADOPTED', 'the way back leaves every file as before', 'Adopted AP');
 });
 
 test('@mutate @wz WZ-MON Wizard on a Monitored AP with its own Wi-Fi: Internet via LAN, Wi-Fi fields editable, Keep -> its own hostapd + the air; the Gateway untouched', async ({ page }) => {
@@ -315,10 +381,12 @@ test('@mutate @wz WZ-MON Wizard on a Monitored AP with its own Wi-Fi: Internet v
   const [internet, summary] = await runWizard(page, { ssid: NEWSSID });
   expect(internet).not.toMatch(/Internet connection type/);
   expect(summary).toContain('Through the LAN (unchanged)');
+  proof('WZ-MON', 'internet through the LAN; the Wi-Fi fields hold its own values', 'Monitored AP');
   await keepChanges(page, 180_000);
   expect(await waitFor(() => uciChanges(AP) === '', 60_000)).toBe(true);
   const now = exportOf(AP);
   expect(['network', 'dhcp', 'firewall'].filter((c) => now[c] !== fixture[c]), 'WAN/LAN/DHCP/firewall untouched').toEqual([]);
+  proof('WZ-MON', 'network, dhcp and firewall stay byte-identical', 'Monitored AP');
   expect(apSsids(AP, true).radio0?.[0]).toBe(NEWSSID);
   expect(await waitFor(() => /^ssid2?="?FluxHIL-MON"?$/m.test(trySh(AP, 'cat /var/run/hostapd-phy0.conf') ?? ''), 60_000), 'hostapd runs it').toBe(true);
   expect(await waitFor(() => onAir(GW).includes(NEWSSID), 120_000, 10_000), 'the Gateway hears it').toBe(true);
@@ -327,8 +395,25 @@ test('@mutate @wz WZ-MON Wizard on a Monitored AP with its own Wi-Fi: Internet v
   const join = probeWifi(GW, 'phy0', NEWSSID, 'qv7Rk2mW#z9pLx4', 'psk', false, bssid);
   console.log('WZ-MON join:', JSON.stringify(join).slice(0, 200));
   expect(join.joined, 'a client joins the Monitored AP').toBe(true);
+  proof('WZ-MON', 'the new Wi-Fi name is on air on the access point and a client joins it', 'Monitored AP');
   expect(CFGS.filter((c) => exportOf(GW)[c] !== gw0[c]), 'the Gateway is untouched (Monitored = its own router)').toEqual([]);
+  proof('WZ-MON', "the Gateway's settings are unchanged", 'Monitored AP');
   expect(uciGet(AP, 'flux.mesh.mode'), 'still monitored').toBe('monitor');
+  const kept = exportOf(AP);
+  await page.reload();
+  await runWizard(page, { ssid: 'FluxHIL-MON2' });
+  const dlg = page.locator('[role="dialog"][aria-labelledby="ca-title"]');
+  await expect(dlg).toBeVisible({ timeout: 180_000 });
+  expect(apSsids(AP, true).radio0?.[0]).toBe('FluxHIL-MON2');
+  await dlg.getByRole('button', { name: 'Revert now' }).click();
+  await expect(dlg).toBeHidden({ timeout: 120_000 });
+  expect(await waitFor(() => CFGS.every((c) => exportOf(AP)[c] === kept[c]), 90_000), 'Revert now').toBe(true);
+  await page.reload();
+  await runWizard(page, { ssid: 'FluxHIL-MON0' });
+  await keepChanges(page, 180_000);
+  expect(await waitFor(() => uciChanges(AP) === '' && apSsids(AP, true).radio0?.[0] === 'FluxHIL-MON0', 60_000)).toBe(true);
+  expect(CFGS.filter((c) => exportOf(AP)[c] !== fixture[c]), 'the way back').toEqual([]);
+  proof('WZ-MON', 'Revert now and the way back leave every file as before', 'Monitored AP');
 });
 
 // WZ-PW (approved): a temporary root password through the wizard, verified on the router, then
@@ -363,12 +448,16 @@ test('@mutate @wz WZ-PW Wizard sets the root password (only change): router logi
     expect(rootPw(IP), 'shadow field set').toBe('set');
     expect(loginOk(IP, TMP_PW), 'rpcd login with the new password').toBe(true);
     expect(loginOk(IP, ''), 'blank login refused').toBe(false);
+    provePw('the router takes the new password; an empty one is refused');
     expect(CFGS.filter((c) => exportOf(IP)[c] !== before[c]), 'no config file touched').toEqual([]);
+    provePw('no settings file changes');
     expect(uciChanges(IP)).toBe('');
     // A fresh browser signs in to Flux with the new password.
     const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
     const p2 = await ctx.newPage();
     await signIn(p2, IP, '', TMP_PW);
+    await expect(p2.locator('.main')).toBeVisible();
+    provePw('a new sign-in to Flux works with it');
     await ctx.close();
   } finally {
     clearRootPasswords();
@@ -377,4 +466,5 @@ test('@mutate @wz WZ-PW Wizard sets the root password (only change): router logi
     expect(rootPw(ip), `${ip} shadow field empty again`).toBe('empty');
     expect(loginOk(ip, ''), `${ip} blank login works again`).toBe(true);
   }
+  provePw('afterwards the router has no password again');
 });

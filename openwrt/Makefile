@@ -112,11 +112,14 @@ define Package/flux/install
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.history $(1)/usr/libexec/rpcd/flux.history
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.snapshot $(1)/usr/libexec/rpcd/flux.snapshot
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.alerts $(1)/usr/libexec/rpcd/flux.alerts
+	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.config $(1)/usr/libexec/rpcd/flux.config
+	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.ddns $(1)/usr/libexec/rpcd/flux.ddns
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/dhcp
 	$(INSTALL_BIN) ./files/etc/hotplug.d/dhcp/99-flux-newdev $(1)/etc/hotplug.d/dhcp/99-flux-newdev
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/96-flux-ap-roaming $(1)/etc/hotplug.d/iface/96-flux-ap-roaming
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/97-flux-uplink $(1)/etc/hotplug.d/iface/97-flux-uplink
+	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/97-flux-route $(1)/etc/hotplug.d/iface/97-flux-route
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/99-flux-wan $(1)/etc/hotplug.d/iface/99-flux-wan
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/90-flux $(1)/etc/uci-defaults/90-flux
@@ -126,6 +129,7 @@ define Package/flux/install
 	$(INSTALL_BIN) ./files/usr/libexec/flux/wifi-sched.uc $(1)/usr/libexec/flux/wifi-sched.uc
 	$(INSTALL_BIN) ./files/usr/libexec/flux/ap-revive.uc $(1)/usr/libexec/flux/ap-revive.uc
 	$(INSTALL_BIN) ./files/usr/libexec/flux/uplink-revive.uc $(1)/usr/libexec/flux/uplink-revive.uc
+	$(INSTALL_BIN) ./files/usr/libexec/flux/default-route.uc $(1)/usr/libexec/flux/default-route.uc
 	$(INSTALL_BIN) ./files/usr/libexec/flux/tz-watch $(1)/usr/libexec/flux/tz-watch
 	$(INSTALL_BIN) ./files/usr/libexec/flux/heal $(1)/usr/libexec/flux/heal
 	$(INSTALL_BIN) ./files/usr/libexec/flux/notify $(1)/usr/libexec/flux/notify

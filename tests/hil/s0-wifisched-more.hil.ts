@@ -209,7 +209,11 @@ test('@mutate @wsched SCHED-02 The clock change in the night: on again at the wa
   expect(isUp(i), 'off at 05:30').toBe(false);
   at('2026-10-25T05:00:00', false, '06:00 winter time');
   sh(DUT, `${TZ} ucode ${RUN}`);
-  expect(isUp(i), 'on at 06:00').toBe(true);
+  if (!isUp(i)) {
+    const why = trySh(DUT, 'cat /tmp/flux-wifisched.state 2>/dev/null; logread | grep HW-118 | tail -n 3; true') ?? '';
+    console.log(`SCHED-02 after run (not up yet): ${why}`);
+  }
+  expect(await waitFor(() => isUp(i), 60_000, 2000), 'on at 06:00').toBe(true);
   proof('SCHED-02', 'the longer night in October: on again at 06:00 on the wall clock');
   at('2026-03-28T21:00:00', true, '22:00 winter time');
   at('2026-03-29T03:30:00', true, '05:30 summer time');

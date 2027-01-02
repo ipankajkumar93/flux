@@ -104,12 +104,60 @@ test('setPassword on a beacon: the test sign-in goes to the beacon and its sessi
     const token = 'b'.repeat(32);
     const beacon = createUbusClient({ targetIp: '192.168.1.2', initialSession: { token } });
     await setPassword('New-Pass-5678', beacon);
-    assert.equal(bodies.at(-1)?.params[0], '0'.repeat(32));
+    const probe = bodies.filter((b) => b.params[1] === 'session' && b.params[2] === 'login').at(-1);
+    assert.equal(probe?.params[0], '0'.repeat(32));
+    assert.equal(bodies.at(-1)?.params[1], 'session');
+    assert.equal(bodies.at(-1)?.params[2], 'destroy');
     assert.equal(beacon.getSession(), token);
     loginCode = 6;
     await assert.rejects(setPassword('New-Pass-5678', beacon), /refused a test sign-in/);
     assert.equal(beacon.getSession(), token);
   } finally {
     router.restore();
+  }
+});
+
+test('checkPassword never destroys the active session when rpcd reuses it during rollback (HW-201)', async () => {
+  const active = 'c'.repeat(32);
+  const router = createMockRouter({
+    handlers: {
+      'session.login': () => ({ ubus_rpc_session: active, timeout: 1800, expires: 1799, acls: {}, data: { username: 'root' } }),
+      'session.destroy': () => {
+        throw new Error('must not destroy active local session');
+      }
+    }
+  });
+  setSession(active);
+  try {
+    const ok = await createUbusClient().checkPassword('root', '');
+    assert.equal(ok, true);
+    assert.equal(getSession(), active);
+    assert.equal(router.calls.filter((c) => c.object === 'session' && c.method === 'destroy').length, 0);
+  } finally {
+    router.restore();
+  }
+
+  const remoteToken = 'd'.repeat(32);
+  const remoteCalls: string[] = [];
+  const remoteRouter = createMockRouter({
+    handlers: {
+      'flux.ap.call': (p: Record<string, unknown>) => {
+        const body = p.body as { params: [string, string, string, Record<string, unknown>] };
+        remoteCalls.push(`${body.params[1]}.${body.params[2]}`);
+        const isLogin = body.params[1] === 'session' && body.params[2] === 'login';
+        const result = isLogin ? [0, { ubus_rpc_session: remoteToken }] : [0, {}];
+        return { ok: true, scheme: 'https', response: { jsonrpc: '2.0', id: 1, result } };
+      }
+    }
+  });
+  setSession(active);
+  try {
+    const beacon = createUbusClient({ targetIp: '192.168.1.2', initialSession: { token: remoteToken } });
+    const ok = await beacon.checkPassword('root', '');
+    assert.equal(ok, true);
+    assert.equal(beacon.getSession(), remoteToken);
+    assert.deepEqual(remoteCalls, ['session.login']);
+  } finally {
+    remoteRouter.restore();
   }
 });

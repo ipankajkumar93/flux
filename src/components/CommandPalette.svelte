@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
+  import { closing } from '../lib/uiMotion';
   import { confirmState } from '../lib/confirm';
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
@@ -124,6 +125,7 @@
   <div
     class="overlay top"
     role="presentation"
+    use:closing
     onclick={(e) => { if (e.target === e.currentTarget) paletteOpen.set(false); }}
   >
     <div class="cmdbox" role="dialog" aria-modal="true" aria-label={tr('commandPalette.searchFlux', 'Search Flux')} use:dialogFocus>

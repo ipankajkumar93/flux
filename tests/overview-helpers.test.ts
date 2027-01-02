@@ -22,6 +22,7 @@ import {
   speedTestAgo,
   stepIndex,
   topoHeight,
+  topologyClients,
   topologyHubs
 } from '../src/lib/overview';
 import { subnetParts } from '../src/lib/validate';
@@ -254,6 +255,34 @@ test('pager and topology geometry', () => {
     'fixed band order, empty bands left out, Beacons last'
   );
   assert.deepEqual(topologyHubs([], 0, names, names), []);
+});
+
+test('topologyClients: keeps only this router’s own clients (AP clients live under Beacons)', () => {
+  const gwClient = client('AA:01', 'on-gw-24', '24');
+  const apVia = { ...client('BB:02', 'on-ap-via', '24'), viaAp: '192.168.1.2' };
+  const apSnap = client('CC:03', 'on-ap-snap', '24');
+  const roamedToGw = { ...client('DD:04', 'back-on-gw', '24'), viaAp: '192.168.1.2' };
+  const v = fleetView(
+    snap({
+      gatewayIp: '192.168.1.1',
+      devices: [
+        dev('aa:01', { apIp: '192.168.1.1' }),
+        dev('bb:02', { apIp: '192.168.1.2' }),
+        dev('cc:03', { apIp: '192.168.1.2' }),
+        dev('dd:04', { apIp: '192.168.1.1' })
+      ]
+    }),
+    (_, fb) => fb
+  );
+  assert.deepEqual(
+    topologyClients([gwClient, apVia, apSnap, roamedToGw], v).map((c) => c.mac),
+    ['AA:01', 'DD:04']
+  );
+  assert.deepEqual(
+    topologyClients([gwClient, apVia], { gatewayIp: '', apByMac: {} }).map((c) => c.mac),
+    ['AA:01'],
+    'without a fleet snapshot, viaAp clients are still excluded from the Gateway hubs'
+  );
 });
 
 test('node link texts and WAN address formatting', () => {

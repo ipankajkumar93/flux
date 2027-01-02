@@ -9,7 +9,8 @@
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
   import { getVolatileAuthCreds } from '../../lib/ubus';
-  import { passwordProblem } from '../../lib/validate';
+  import { hostnameProblem, passwordProblem } from '../../lib/validate';
+  import LoadFailed from '../LoadFailed.svelte';
   import { signInBeacon } from '../../lib/beaconSession';
   import { bumpDeviceConfig, session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
@@ -30,7 +31,7 @@
   let adminOrigHostname = $state('');
   let adminPw1 = $state('');
   let adminPw2 = $state('');
-  let loadingAdmin = $state(false);
+  let loadingAdmin = $state(true);
   let savingAdmin = $state(false);
 
   async function loadAdminTab() {
@@ -49,8 +50,9 @@
   async function saveAdminHostname() {
     if (!adminSys || $session.readOnly || savingAdmin) return;
     const h = adminHostname.trim();
-    if (!h || h.length > 63 || !/^[a-zA-Z0-9-]+$/.test(h)) {
-      toast(tr('apAdminTab.hostnameMustBe163', 'Hostname must be 1–63 letters, digits, or hyphens.'), 'error');
+    const bad = hostnameProblem(h);
+    if (bad) {
+      toast(bad, 'error');
       return;
     }
     savingAdmin = true;
@@ -127,37 +129,47 @@
 {#if loadingAdmin}
   <div class="skel u-h-120"></div>
 {:else}
-  <div class="panel u-shadow-none u-mb-16">
-    <div class="panel-h"><h2>{tr('apAdminTab.identityHostname', 'Identity & Hostname')}</h2></div>
-    <div class="panel-b">
-      <div class="form-row u-border-0 u-pb-8">
-        <label class="lbl" for="ap-admin-host">
-          {tr('common.hostname', 'Hostname')}<small>{tr('apAdminTab.shownOnBeaconsListMdns', 'Shown on Beacons list, mDNS, and SSH prompt')}</small>
-        </label>
-        <div class="ctl u-flex u-gap-8 u-flex-wrap u-w-100p">
-          <input
-            id="ap-admin-host"
-            type="text"
-            bind:value={adminHostname}
-            placeholder={tr('apAdminTab.eGOfficeBeacon', 'e.g. office-beacon')}
-            class="u-flex-1-1-200 u-min-w-0"
-            disabled={$session.readOnly || savingAdmin}
-          />
-          <button
-            class="btn primary"
-            type="button"
-            disabled={$session.readOnly ||
-              savingAdmin ||
-              !adminHostname.trim() ||
-              adminHostname.trim() === adminOrigHostname}
-            onclick={saveAdminHostname}
-          >
-            {savingAdmin ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}
-          </button>
+  {#if !adminSys}
+    <div class="u-mb-16">
+      <LoadFailed
+        message={tr('apAdminTab.couldNotLoadBeaconSystem', 'Could not load beacon system settings')}
+        busy={loadingAdmin}
+        onRetry={() => void loadAdminTab()}
+      />
+    </div>
+  {:else}
+    <div class="panel u-shadow-none u-mb-16">
+      <div class="panel-h"><h2>{tr('apAdminTab.identityHostname', 'Identity & Hostname')}</h2></div>
+      <div class="panel-b">
+        <div class="form-row u-border-0 u-pb-8">
+          <label class="lbl" for="ap-admin-host">
+            {tr('common.hostname', 'Hostname')}<small>{tr('apAdminTab.shownOnBeaconsListMdns', 'Shown on Beacons list, mDNS, and SSH prompt')}</small>
+          </label>
+          <div class="ctl u-flex u-gap-8 u-flex-wrap u-w-100p">
+            <input
+              id="ap-admin-host"
+              type="text"
+              bind:value={adminHostname}
+              placeholder={tr('apAdminTab.eGOfficeBeacon', 'e.g. office-beacon')}
+              class="u-flex-1-1-200 u-min-w-0"
+              disabled={$session.readOnly || savingAdmin}
+            />
+            <button
+              class="btn primary"
+              type="button"
+              disabled={$session.readOnly ||
+                savingAdmin ||
+                !adminHostname.trim() ||
+                adminHostname.trim() === adminOrigHostname}
+              onclick={saveAdminHostname}
+            >
+              {savingAdmin ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}
+            </button>
+          </div>
         </div>
       </div>
     </div>
-  </div>
+  {/if}
 
   <div class="panel u-shadow-none">
     <div class="panel-h">

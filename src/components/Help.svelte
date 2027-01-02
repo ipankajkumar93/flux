@@ -12,7 +12,8 @@
   let { text }: Props = $props();
 
   let btn = $state<HTMLButtonElement>();
-  let open = $state(false);
+  // 0 = closed, 1 = mouse hover (transient), 2 = pinned (click/tap/keyboard focus).
+  let mode = $state(0);
   let x = $state(0);
   let y = $state(0);
   let placeBelow = $state(false);
@@ -28,49 +29,59 @@
     y = placeBelow ? r.bottom + 8 : r.top - 8;
   }
 
-  function show() {
+  function show(next = 2) {
     reposition();
-    open = true;
+    mode = next;
   }
   function hide() {
-    open = false;
+    mode = 0;
   }
   // A tap also sends "mouse over" and "focus" before its click: opening on those made the click close it again (HW-96).
+  // On desktop, hovering opens transiently (1) and clicking pins it open (2) instead of closing it right away.
   const isMouse = (e: PointerEvent) => e.pointerType === 'mouse';
+  // Where the mouse is. Not `:hover`: a touch screen with a mouse does not update it while the page scrolls.
+  let mouse = { x: -1, y: -1 };
+  const noteMouse = (e: PointerEvent) => (mouse = { x: e.clientX, y: e.clientY });
+  const underMouse = (r: DOMRect) => mouse.x >= r.left && mouse.x <= r.right && mouse.y >= r.top && mouse.y <= r.bottom;
+  function onEnter(e: PointerEvent) {
+    noteMouse(e);
+    if (isMouse(e) && !mode) show(1);
+  }
   function onFocus() {
-    if (btn?.matches(':focus-visible')) show();
+    if (btn?.matches(':focus-visible') && !mode) show();
   }
   function toggle(e: MouseEvent) {
     e.stopPropagation();
-    if (open) hide();
+    if (mode === 2) hide();
     else show();
   }
   function onDocClick(e: MouseEvent) {
-    if (open && btn && !btn.contains(e.target as Node)) open = false;
+    if (mode && btn && !btn.contains(e.target as Node)) hide();
   }
-  /** Reaching the button with Tab can scroll the page: the text follows then, other scrolling closes it. */
+  /**
+   * The text follows its button while that is on screen: pinned always, by mouse only as long as the mouse is on it.
+   * A label that loads late moves the page by a few pixels; that must not close what is being read.
+   */
   function onScroll() {
-    if (!open) return;
+    if (!mode) return;
     const r = btn?.getBoundingClientRect();
-    if (r && r.bottom > 0 && r.top < window.innerHeight && btn?.matches(':focus-visible')) reposition();
+    if (r && (mode === 2 ? r.bottom > 0 && r.top < window.innerHeight : underMouse(r))) reposition();
     else hide();
   }
   function onKey(e: KeyboardEvent) {
-    if (open && e.key === 'Escape') open = false;
+    if (mode && e.key === 'Escape') hide();
   }
 
   if (typeof window !== 'undefined') {
     window.addEventListener('click', onDocClick);
     window.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScroll, true);
-  }
-  onDestroy(() => {
-    if (typeof window !== 'undefined') {
+    onDestroy(() => {
       window.removeEventListener('click', onDocClick);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScroll, true);
-    }
-  });
+    });
+  }
 </script>
 
 <button
@@ -78,15 +89,16 @@
   type="button"
   class="help"
   aria-label={tr('help.help', 'Help')}
-  aria-expanded={open}
-  onpointerenter={(e) => isMouse(e) && show()}
-  onpointerleave={(e) => isMouse(e) && hide()}
+  aria-expanded={mode > 0}
+  onpointerenter={onEnter}
+  onpointermove={noteMouse}
+  onpointerleave={(e) => isMouse(e) && mode === 1 && hide()}
   onfocus={onFocus}
   onblur={hide}
   onclick={toggle}
 >?</button>
 
-{#if open}
+{#if mode}
   <div
     use:portal
     class="help-float"

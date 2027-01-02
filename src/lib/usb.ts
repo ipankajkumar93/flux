@@ -3,7 +3,7 @@ import { tr } from './i18n';
 import { uciSet, uciAdd, uciDelete } from './ubus';
 import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
-import { getUciConfig, readFileText } from './schemas';
+import { FileStat, callChecked, getUciConfig, readFileText } from './schemas';
 import { isNotPresent } from './errors';
 import { statExists } from './capabilities';
 
@@ -108,6 +108,20 @@ export async function loadUsb(): Promise<UsbState> {
   return { mounts, smb, dlna };
 }
 
+async function requireShareDir(path: string): Promise<void> {
+  const clean = path.trim().replace(/\/+$/, '');
+  let isDir = false;
+  try {
+    const r = await callChecked(FileStat, 'file', 'stat', { path: clean }, { retries: 0 });
+    isDir = r.type === 'directory';
+  } catch {
+    isDir = false;
+  }
+  if (!isDir) {
+    throw new Error(tr('usb.folderMissing', 'Folder "{path}" does not exist on the attached drive.', { path: clean }));
+  }
+}
+
 export async function setSmb(on: boolean, path: string, id: string | null, server: SmbServer = 'ksmbd', writable = false): Promise<void> {
   const { config, type, init } = SMB[server];
   if (id) {
@@ -116,10 +130,11 @@ export async function setSmb(on: boolean, path: string, id: string | null, serve
     if (!sec || text(sec.name) !== SHARE_NAME) throw new Error(tr('usb.shareIsNotFluxS', 'Share "{id}" is not Flux\'s own share; manage it in LuCI.', { id }));
   }
   if (on) {
+    await requireShareDir(path);
     // Read-only by default (C-78): the share has no password, so write access means any device on the
     // LAN or guest network can change or delete the drive's files. Writing is an explicit opt-in.
     const values = writable
-      ? { name: SHARE_NAME, path, read_only: 'no', guest_ok: 'yes', browseable: 'yes', create_mask: '0666', dir_mask: '0777' }
+      ? { name: SHARE_NAME, path, read_only: 'no', guest_ok: 'yes', force_root: '1', browseable: 'yes', create_mask: '0666', dir_mask: '0777' }
       : { name: SHARE_NAME, path, read_only: 'yes', guest_ok: 'yes', browseable: 'yes', create_mask: '0644', dir_mask: '0755' };
     if (id) await uciSet(config, id, values);
     else await uciAdd(config, type, undefined, values);
@@ -149,6 +164,7 @@ async function runInit(init: string, action: 'restart' | 'reload' | 'stop' | 'en
 }
 
 export async function setDlna(on: boolean, path: string, id: string | null): Promise<void> {
+  if (on && path) await requireShareDir(path);
   const sid = id ?? 'config';
   const values: Record<string, unknown> = { enabled: on ? '1' : '0' };
   if (on && path) values.media_dir = [path];

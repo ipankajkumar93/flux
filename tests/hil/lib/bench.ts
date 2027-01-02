@@ -88,7 +88,7 @@ for s in ${SERVICES.join(' ')}; do /etc/init.d/$s enable; done
 (sleep 1; for s in network firewall odhcpd dnsmasq; do /etc/init.d/$s restart; done; wifi reload) >/dev/null 2>&1 &`
   );
   await new Promise((r) => setTimeout(r, 15_000));
-  expect(await waitFor(() => trySh(AP, 'ip -4 -br addr show br-lan')?.includes(`${LAN}/24`), 120_000), 'bench up').toBe(
+  expect(await waitFor(() => trySh(AP, 'ip -4 -o addr show dev br-lan')?.includes(`${LAN}/24`), 120_000), 'bench up').toBe(
     true
   );
   await netsUp(AP, ['hil_own0', 'hil_own1'], 120_000);

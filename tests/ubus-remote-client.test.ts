@@ -118,7 +118,7 @@ test('a denied call with a still-valid session is just "permission denied" (sess
 test('batch: each reply is matched to its request; a denial with a dead session expires it once', async () => {
   const expired: string[] = [];
   const { router } = fakeAp(
-    (o, m) => loginOk(o, m) ?? (o === 'system' ? { hostname: 'ap' } : o === 'uci' || o === 'session' ? 6 : 4)
+    (o, m) => loginOk(o, m) ?? (o === 'system' ? { hostname: 'ap' } : o === 'uci' || o === 'flux.config' || o === 'session' ? 6 : 4)
   );
   try {
     const c = createUbusClient({ targetIp: IP, onSessionExpired: (ip) => expired.push(ip) });
@@ -357,9 +357,10 @@ test('read helpers pass only the arguments given; commit, confirm and rollback r
     assert.deepEqual(
       seen.map(([k, a]) => `${k} ${JSON.stringify(a)}`),
       [
-        'uci.get {"config":"network"}',
-        'uci.get {"config":"network","section":"lan","option":"ipaddr"}',
+        'flux.config.get {"config":"network"}',
+        'flux.config.get {"config":"network","section":"lan","option":"ipaddr"}',
         'uci.changes {}',
+        'flux.config.changes {}',
         'uci.changes {"config":"wireless"}',
         'uci.set {"config":"system","section":"@system[0]","values":{"hostname":"ap"}}',
         'uci.commit {"config":"system"}',

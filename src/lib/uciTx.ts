@@ -52,7 +52,10 @@ export function summarizeUciChanges(changes: Record<string, unknown[][]>): DiffL
       if (!Array.isArray(entry)) continue;
       const [op, section, a, b] = entry.map((x) => (x == null ? '' : x));
       const sec = String(section || '');
-      if (op === 'set') {
+      if (op === 'set' && entry.length === 3) {
+        // OpenWrt 25.12 rpcd returns 3-element ["set", sec, type] for named section additions (SEG-12).
+        lines.push({ config, op: 'add', section: sec, value: String(a || ''), summary: `Created ${a || 'section'} "${sec}" in ${config}` });
+      } else if (op === 'set') {
         const opt = String(a || '');
         const lbl = OPTION_LABELS[opt] ?? `${config}.${opt}`;
         const val = humanVal(opt, b);

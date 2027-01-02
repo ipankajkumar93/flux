@@ -80,10 +80,11 @@
   let home = $state(false);
   let homeBusy = $state(false);
   let hasLuci = $state(false);
+  let peerNames = $state<string[]>([]);
   async function load() {
     loading = true;
     try {
-      const [sys, tzs, lt, ntp, sc, hm, sh, hr, ld, devs] = await Promise.all([
+      const [sys, tzs, lt, ntp, sc, hm, sh, hr, ld, devs, nodesRes] = await Promise.all([
         loadSystem(),
         loadTimezones(),
         getLocalTime(),
@@ -93,8 +94,12 @@
         loadSsh(),
         loadHttpsRedirect().catch(() => false),
         loadLeds().catch(() => [] as LedCfg[]),
-        loadLedNetDevices().catch(() => [] as LedNetDeviceOption[])
+        loadLedNetDevices().catch(() => [] as LedNetDeviceOption[]),
+        call<{ nodes?: Array<{ name?: string; self?: boolean }> }>('flux.mesh', 'nodes', { refresh: false }, { retries: 0 }).catch(() => null)
       ]);
+      peerNames = (nodesRes?.nodes ?? [])
+        .filter((n) => !n.self && typeof n.name === 'string' && n.name.trim())
+        .map((n) => n.name!.trim());
       const normTz = normalizeTimezoneChoice(tzs, sys);
       sys.zonename = normTz.zonename;
       sys.timezone = normTz.timezone;
@@ -150,7 +155,7 @@
 
   async function applySystem(): Promise<boolean> {
     const c = cfg;
-    if (!c || refused(hostnameChangeProblem(c, orig))) return false; // unchanged LuCI name is fine
+    if (!c || refused(hostnameChangeProblem(c, orig, peerNames))) return false; // unchanged LuCI name is fine
     return run(
       async () => {
         const saved = await saveSystem($state.snapshot(c), JSON.parse(orig) as SysCfg);

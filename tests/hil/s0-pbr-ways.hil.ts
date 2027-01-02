@@ -9,6 +9,7 @@ import { LINE, PUBLIC_NET, closeLine, ispDhcp, openLine, wanState } from './lib/
 import { joinLan, type LanDevice } from './lib/lanDevice';
 import { freeLanIp, laptopBehindGateway, lanServer, stopLanServers } from './lib/outside';
 import { addPackage, dropPackages, packageState, type PackageState } from './lib/packages';
+import { expectLineRoute } from './lib/lineRoute';
 import { proof } from './lib/proof';
 import { AP, GW, dropLease, sh, trySh, uciChanges, waitFor } from './lib/router';
 import { signIn } from './lib/ui';
@@ -65,7 +66,7 @@ test.afterEach(async () => {
   stopLanServers();
   stopProviders();
   putBoth(before);
-  expect(await waitFor(() => trySh(GW, 'ping -c 1 -W 3 1.1.1.1 >/dev/null && echo y') === 'y', 60_000)).toBe(true);
+  await expectLineRoute(GW);
 });
 test.afterAll(() => packages.forEach((p) => dropPackages(p, ['pbr', WG_PKG])));
 
@@ -89,7 +90,11 @@ test('@mutate @pbrway PBR-01 One device through the tunnel, the others and the r
   await turnOnPbr(page);
   const id = await addClient(page, 'hil pbr', startProvider(1).file);
   await addRouteRule(page, device.ip, id);
-  expect(await goes(device.ip, 'through-1'), 'the device with the rule').toBe(true);
+  const pbrOk = await goes(device.ip, 'through-1');
+  if (!pbrOk) {
+    console.log('PBR-01 diag:', trySh(GW, 'ip route; echo ---; ip rule; echo ---; wg show; echo ---; /etc/init.d/pbr status'));
+  }
+  expect(pbrOk, 'the device with the rule').toBe(true);
   proof('PBR-01', 'the device with a rule goes through the tunnel');
 
   // Names: the device asks the Gateway for names nobody asked before; none may show on the internet line.

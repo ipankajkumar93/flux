@@ -25,7 +25,7 @@
             <td class="mono"><b>{tr('speedResults.mbps3', '↓ {v} Mbps', { v: r.downMbps.toFixed(1) })}</b></td>
             <td class="mono">{tr('speedResults.mbps2', '↑ {v} Mbps', { v: r.upMbps.toFixed(1) })}</td>
             <td class="mono hint">{latency(r, '')}</td>
-            <td class="mono hint">{r.backend} · {r.server}</td>
+            <td class="mono hint">{r.backend} · {r.server}{r.iface ? ` · ${r.iface}` : ''}</td>
           </tr>
         {/each}
       </tbody>
@@ -41,7 +41,7 @@
         <div class="mcard-meta mono">
           <span>{fmtTs(r.ts)}</span>
           <span>{latency(r, ' ping')}</span>
-          <span>{r.server}</span>
+          <span>{r.server}{r.iface ? ` · ${r.iface}` : ''}</span>
         </div>
       </div>
     {/each}

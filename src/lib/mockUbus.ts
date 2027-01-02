@@ -1,6 +1,7 @@
 // Mock ubus backend for `vite dev` and static GitHub Pages demo (`VITE_MOCK=true`).
 // Tree-shaken from normal router production builds (`npm run build`).
 import { isIpv4 } from './validate';
+import { SECRET_UCI_OPTIONS, hideSecrets, isSecretConfig, maskSecretChanges } from './secretOptions';
 export { MOCK_ENABLED } from './mockFlag';
 import { realCommand } from './runHelper';
 import { withoutRouterLinks } from './routerLinks';
@@ -657,6 +658,41 @@ export function mockCall(object: string, method: string, params: Record<string, 
         tmp: { total: 245 * 1024, free: 231 * 1024, used: 14 * 1024, avail: 231 * 1024 }
       };
     }
+    case 'flux.config.get': {
+      const cfg = String(params.config || '');
+      if (!isSecretConfig(cfg)) return { ok: false, error: 'forbidden' };
+      const tbl = (MOCK_STAGED_CHANGES[cfg]?.length ? MOCK_STAGED_UCI[cfg] : MOCK_UCI[cfg]) ?? {};
+      const strip = (s: MockSection) => hideSecrets(cfg, s);
+      const sec = params.section ? String(params.section) : '';
+      const opt = params.option ? String(params.option) : '';
+      if (sec) {
+        if (!tbl[sec]) return { ok: false, error: 'not_found' };
+        if (opt) return SECRET_UCI_OPTIONS[cfg]?.includes(opt) ? { ok: false, error: 'forbidden' } : { value: tbl[sec][opt] };
+        return { values: strip(tbl[sec]) };
+      }
+      return { values: Object.fromEntries(Object.entries(tbl).map(([k, s]) => [k, strip(s)])) };
+    }
+    case 'flux.config.changes': {
+      const cfg = params.config ? String(params.config) : '';
+      const out: Record<string, unknown[][]> = {};
+      for (const name of cfg ? [cfg] : Object.keys(SECRET_UCI_OPTIONS)) {
+        if (!isSecretConfig(name)) return { ok: false, error: 'forbidden' };
+        const ops = MOCK_STAGED_CHANGES[name] ?? [];
+        if (ops.length) out[name] = maskSecretChanges(name, ops);
+      }
+      return { changes: out };
+    }
+    case 'flux.ddns.status': {
+      const services: Record<string, { state: string; lastIp: string; lastUpdate: string; error: string }> = {};
+      for (const [id, s] of Object.entries(MOCK_UCI.ddns ?? {})) {
+        if (s?.['.type'] !== 'service') continue;
+        const on = String(s.enabled ?? '0') === '1';
+        services[id] = on
+          ? { state: 'ok', lastIp: '203.0.113.10', lastUpdate: String(Math.floor(Date.now() / 1000) - 120), error: '' }
+          : { state: 'paused', lastIp: '', lastUpdate: '', error: '' };
+      }
+      return { ok: true, services };
+    }
     case 'uci.get': {
       const cfg = String(params.config || '');
       const sec = params.section ? String(params.section) : '';
@@ -673,6 +709,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
       const cfg = String(config || '');
       const sec = String(section || '');
       const vals = (values ?? {}) as MockSection;
+      // Real rpcd (verified 25.12.7) refuses an empty list.
+      if (Object.values(vals).some((v) => Array.isArray(v) && !v.length)) throw Object.assign(new Error('INVALID_ARGUMENT'), { code: 2 });
       const tgt = (MOCK_STAGED_UCI[cfg] ??= {});
       tgt[sec] = { ...(tgt[sec] ?? {}), ...vals };
       for (const [k, v] of Object.entries(vals)) {
@@ -774,7 +812,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
         lan2: { macaddr: '02:00:00:00:00:12', devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '2500', statistics: { rx_bytes: 8_000_000 + Math.round(rxCounter * 0.4), tx_bytes: 14_000_000 + txCounter } },
         lan3: { macaddr: '02:00:00:00:00:13', devtype: 'dsa', conduit: 'eth0', up: false, carrier: false, statistics: { rx_bytes: 0, tx_bytes: 0 } },
         lan4: { macaddr: '02:00:00:00:00:14', devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '100', statistics: { rx_bytes: 4_000_000 + Math.round(rxCounter * 0.1), tx_bytes: 9_000_000 } },
-        'br-lan': { macaddr: '02:00:00:00:00:01', type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4'], up: true, carrier: true, statistics: { rx_bytes: txCounter, tx_bytes: rxCounter } },
+        'br-lan': { macaddr: '02:00:00:00:00:01', type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4', 'phy0-ap0', 'phy1-ap0', 'phy2-ap0'], up: true, carrier: true, statistics: { rx_bytes: txCounter, tx_bytes: rxCounter } },
         'phy0-ap0': { macaddr: '02:00:00:00:00:03', up: true, carrier: true, statistics: { rx_bytes: 1_200_000, tx_bytes: 3_400_000 } },
         'phy1-ap0': { macaddr: '02:00:00:00:00:04', up: true, carrier: true, statistics: { rx_bytes: 900_000, tx_bytes: 2_100_000 } },
         'phy2-ap0': { macaddr: '02:00:00:00:00:05', up: true, carrier: true, statistics: { rx_bytes: 400_000, tx_bytes: 1_100_000 } }
@@ -956,6 +994,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'file.stat':
       // Only a few Broadcom models have their own packet steering script.
       if (params.path === '/usr/libexec/platform/packet-steering.sh') throw Object.assign(new Error('NOT_FOUND'), { code: 4 });
+      if (/^\/(mnt|media)(\/|$)/.test(String(params.path ?? ''))) return { type: 'directory', size: 4096 };
       return { type: 'file', size: 1024 };
     case 'file.read': {
       const p = String(params.path || '');
@@ -1092,12 +1131,14 @@ export function mockCall(object: string, method: string, params: Record<string, 
           Object.entries(MOCK_UCI.wireless ?? {}).flatMap(([id, s]) =>
             s['.type'] === 'wifi-device' ? [[id.replace('radio', 'phy'), 8]] : []
           )
-        )
+        ),
+        sqmActive: Object.values(MOCK_UCI.sqm ?? {}).some((x) => x['.type'] === 'queue' && x.enabled === '1')
       };
     }
     case 'flux.monitor.status':
       return {
         available: true,
+        eventsOrdered: true,
         probeDown: false,
         probeDownSince: 0,
         events: [...mockWanEvents].reverse(),
@@ -1140,7 +1181,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
         downMbps: Number((240 + Math.random() * 45).toFixed(1)),
         upMbps: Number((46 + Math.random() * 14).toFixed(1)),
         pingMs: Number((10.5 + Math.random() * 4).toFixed(1)),
-        loadedPingMs: backend === 'netperf' ? Number((16 + Math.random() * 8).toFixed(1)) : 0
+        loadedPingMs: backend === 'netperf' ? Number((16 + Math.random() * 8).toFixed(1)) : 0,
+        cpuPct: 24,
+        iface: 'wan'
       };
       mockSpeedResults = [...mockSpeedResults, entry].slice(-50);
       return { ok: true, result: entry };
@@ -1193,7 +1236,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
         lan_ap_enabled: lanApEnabled,
         ...(mockMesh.role === 'agent' && mockMesh.mode === 'adopt' ? { nets: MOCK_AP_NETS ? 'guest:ok iot:checking' : '' } : {}),
         profile_rev: rev,
-        ntp_server_ready: String(MOCK_UCI.system?.ntp?.enable_server || '1') === '1'
+        ntp_server_ready: String(MOCK_UCI.system?.ntp?.enable_server || '1') === '1',
+        rollback_pending: false
       };
     }
     case 'flux.mesh.new_join_code': {
@@ -1791,6 +1835,17 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       const tbl = b.uci[cfg] ?? {};
       return sec ? { values: tbl[sec] ?? {} } : { values: tbl };
     }
+    case 'flux.config.get': {
+      const cfg = String(params.config || '');
+      if (!isSecretConfig(cfg)) return { ok: false, error: 'forbidden' };
+      const tbl = b.uci[cfg] ?? {};
+      const strip = (s: Record<string, unknown>) => hideSecrets(cfg, s);
+      const sec = params.section ? String(params.section) : '';
+      if (sec) return tbl[sec] ? { values: strip(tbl[sec]) } : { ok: false, error: 'not_found' };
+      return { values: Object.fromEntries(Object.entries(tbl).map(([k, s]) => [k, strip(s)])) };
+    }
+    case 'flux.config.changes':
+      return { changes: {} };
     case 'uci.changes':
       return { changes: {} };
     case 'uci.add': {

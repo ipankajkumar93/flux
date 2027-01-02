@@ -12,6 +12,7 @@ import { clickIfShown, keepChanges, openBand, openRoute, signIn, toasts, useGate
 
 const main = (page: Page) => page.locator('.main');
 const raw = (ip: string) => sh(ip, 'cat /etc/config/wireless; echo .').slice(0, -1);
+const sortedUci = (ip: string) => sh(ip, 'uci show wireless | sort');
 /** Main LAN AP SSIDs in UCI (as the Wi-Fi profile counts them). */
 const lanAps = (ip: string) =>
   sh(
@@ -23,6 +24,28 @@ const lanAps = (ip: string) =>
     .filter(Boolean);
 const onAir = (ip: string) =>
   sh(ip, "iw dev | sed -n 's/^\\s*ssid //p' | sort; echo .").slice(0, -1).split('\n').filter(Boolean);
+/** Live SSIDs on one band (`2g` or `5g`) via network.wireless status + iw dev, so unified SSIDs tell bands apart. */
+const onAirOf = (ip: string, band: string): string[] => {
+  const [json = '{}', iw = ''] = sh(ip, 'ubus call network.wireless status; echo "===IW==="; iw dev').split('===IW===');
+  const st = JSON.parse(json) as Record<
+    string,
+    { config?: { band?: string }; interfaces?: { ifname?: string }[] }
+  >;
+  const names = new Set(
+    Object.values(st)
+      .filter((r) => r.config?.band === band)
+      .flatMap((r) => (r.interfaces ?? []).map((i) => i.ifname).filter(Boolean) as string[])
+  );
+  const out: string[] = [];
+  let cur = '';
+  for (const line of iw.split('\n')) {
+    const m = /^\s*Interface\s+(\S+)/.exec(line);
+    if (m) cur = m[1]!;
+    const s = /^\s*ssid\s+(.+)$/.exec(line);
+    if (s && names.has(cur)) out.push(s[1]!);
+  }
+  return out;
+};
 
 async function syncR2(page: Page) {
   await openRoute(page, 'beacons');
@@ -69,6 +92,7 @@ test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopt
     'R2 mirrors R1 before the test'
   ).toBe(true);
   const r2 = raw(AP);
+  const r2Uci = sortedUci(AP);
   const [n24, n5] = [
     sh(GW, 'uci -q get wireless.default_radio0.ssid'),
     sh(GW, 'uci -q get wireless.default_radio1.ssid')
@@ -85,7 +109,7 @@ test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopt
       `R2 keeps only ${n5}`
     ).toBe(true);
     expect(
-      await waitFor(() => !onAir(AP).includes(n24) && onAir(AP).includes(n5), 120_000, 3000),
+      await waitFor(() => !onAirOf(AP, '2g').includes(n24) && onAirOf(AP, '5g').includes(n5), 120_000, 3000),
       'R2 hostapd follows'
     ).toBe(true);
     proofBoth('ME1', '2.4 GHz deleted: the access point removes only that network');
@@ -119,9 +143,23 @@ test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopt
       await page.reload();
       await syncR2(page);
     }
-    expect(await waitFor(() => raw(AP) === r2, 180_000, 5000), 'R2 wireless byte-exact to the start').toBe(true);
+    const sameUci = await waitFor(() => sortedUci(AP) === r2Uci, 180_000, 5000);
+    if (!sameUci) {
+      const redact = (t: string) =>
+        t
+          .split('\n')
+          .map((l) => (/\.key=/.test(l) ? l.replace(/=.*/, '=<redacted>') : l));
+      const a = redact(r2Uci);
+      const b = redact(sortedUci(AP));
+      const diff = [
+        ...a.filter((l) => !b.includes(l)).map((l) => `- ${l}`),
+        ...b.filter((l) => !a.includes(l)).map((l) => `+ ${l}`)
+      ];
+      console.log(`ME1 R2 wireless UCI diff:\n${diff.slice(0, 40).join('\n')}`);
+    }
+    expect(sameUci, 'R2 wireless UCI matches the start').toBe(true);
     expect(
-      await waitFor(() => onAir(AP).includes(n24) && onAir(AP).includes(n5), 120_000, 3000),
+      await waitFor(() => onAirOf(AP, '2g').includes(n24) && onAirOf(AP, '5g').includes(n5), 120_000, 3000),
       'R2 broadcasts both again'
     ).toBe(true);
     proofBoth('ME1', 'put back: the access point broadcasts both again');

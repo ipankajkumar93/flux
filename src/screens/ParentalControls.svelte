@@ -4,6 +4,7 @@
   import { pageMeta, goSub, subPath } from '../lib/stores';
   import { pickTab } from '../lib/subTabs';
   import { onMount, onDestroy, untrack } from 'svelte';
+  import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import ParentalDeviceList from '../components/parental/ParentalDeviceList.svelte';
   import ParentalDeviceHead from '../components/parental/ParentalDeviceHead.svelte';
@@ -196,7 +197,18 @@
   const dev = $derived({ mac: selMac, name: sel?.name ?? '', reservedIp: data.devByMac[selMac]?.reservedIp ?? null });
   const pause = () => void runChange(pauseStep(dev, selLimits, $monitoredDhcpOff));
   const resume = () => void runChange(resumeStep(dev, selLimits));
-  const toggleBlock = () => void runChange(toggleBlockStep(dev, selLimits, $monitoredDhcpOff));
+  let blockConfirmOpen = $state(false);
+  const toggleBlock = () => {
+    if (selLimits.blocked) {
+      void runChange(toggleBlockStep(dev, selLimits, $monitoredDhcpOff));
+      return;
+    }
+    blockConfirmOpen = true;
+  };
+  const confirmBlock = () => {
+    blockConfirmOpen = false;
+    void runChange(toggleBlockStep(dev, selLimits, $monitoredDhcpOff));
+  };
   const saveSchedule = () => runChange(scheduleStep(dev, selLimits, pd, $monitoredDhcpOff));
   const saveBandwidth = () => runChange(bandwidthStep(dev, bw, $monitoredDhcpOff));
   const removeBw = () => void runChange(removeBandwidthStep(dev, selLimits));
@@ -364,6 +376,21 @@
 
   <LuciMap maxWidth="960px" rows={PARENTAL_LUCI_ROWS} />
 {/if}
+
+<Modal
+  open={blockConfirmOpen}
+  title={tr('parentalControls.blockConfirmTitle', 'Block internet for this device?')}
+  message={sel
+    ? tr('parentalControls.blockConfirmBody', 'You may be blocking the device you are using. Flux cannot reliably tell which device this browser is on. Blocking {name} will cut its internet access right away.', { name: sel.name })
+    : ''}
+  confirmLabel={tr('parentalDeviceHead.blockInternet', 'Block Internet')}
+  danger={true}
+  {busy}
+  onConfirm={confirmBlock}
+  onCancel={() => {
+    blockConfirmOpen = false;
+  }}
+/>
 
 <style>
   /* The detail card is narrow beside the device list (≈820–1200 px): stack label over control there,

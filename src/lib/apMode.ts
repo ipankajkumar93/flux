@@ -13,6 +13,7 @@ import { errorCode } from './errors';
 import { runServiceAction } from './services';
 import { isIpv4, isSsidValid, maskToPrefix, prefixToMask } from './validate';
 import { lanAddressWrite } from './lan';
+import { getNeighbors } from './net';
 import { t } from './i18n';
 import type * as v from 'valibot';
 import {
@@ -25,7 +26,6 @@ import {
   callChecked,
   getUciConfig,
   noUciIfMissing,
-  readFileText,
   type UciSection
 } from './schemas';
 
@@ -318,9 +318,8 @@ async function undoneOnFailure(configs: string[], client: UbusClient, run: () =>
 /** The MAC of the device that has `ip`, or ''. The ping only makes the router ask: a device may not answer pings. */
 async function deviceAt(ip: string, client: UbusClient): Promise<string> {
   await execFile('ping', ['-c', '1', '-w', '2', ip], { timeoutMs: TIMEOUT_MS.wanPing, retries: 0 }, client).catch(() => null);
-  const arp = await readFileText('/proc/net/arp', client).catch(() => '');
-  const row = arp.split('\n').map((l) => l.trim().split(/\s+/)).find((c) => c[0] === ip && Number(c[2]) > 0);
-  return (row?.[3] ?? '').toUpperCase();
+  const rows = await getNeighbors(client).catch(() => []);
+  return rows.find((r) => r.ip === ip && r.state !== 'incomplete')?.mac ?? '';
 }
 
 type NewAddress = Pick<WiredApOpts, 'state' | 'lanProto' | 'lanIp' | 'lanNetmask' | 'lanGateway'>;

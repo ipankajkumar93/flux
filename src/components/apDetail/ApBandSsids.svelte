@@ -175,7 +175,14 @@
       </div>
       <IpDhcpRow network={ss.network || 'lan'} info={netRanges[ss.network || 'lan']} />
       <div class="form-row">
-        <div class="lbl">{tr('apBandSsids.ssidStatusVisibility', 'SSID status & visibility')}</div>
+        <div class="lbl">
+          {tr('apBandSsids.ssidStatusVisibility', 'SSID status & visibility')}<Help
+            text={tr(
+              'apBandSsids.hideSsidHelp',
+              'Hide SSID: stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security.'
+            )}
+          />
+        </div>
         <div class="ctl ssid-toggles">
           <div class="ssid-toggle-item">
             <span>{tr('apBandSsids.enableThisSsid', 'Enable this SSID')}</span>
@@ -193,11 +200,7 @@
             </label>
           </div>
           <div class="ssid-toggle-item">
-            <span>
-              {tr('apBandSsids.hideSsid', 'Hide SSID')} <Help
-                text={tr('apBandSsids.stopsTheNameBeingBroadcast', 'Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security.')}
-              />
-            </span>
+            <span>{tr('apBandSsids.hideSsid', 'Hide SSID')}</span>
             <label class="toggle">
               <input
                 type="checkbox"

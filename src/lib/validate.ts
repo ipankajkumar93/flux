@@ -342,6 +342,16 @@ export function isMac(s: string): boolean {
   return MAC_RE.test(s.trim());
 }
 
+/** Valid unicast IEEE 802 MAC address (not multicast/group, all-zeros, or broadcast). */
+export function isUnicastMac(s: string): boolean {
+  const v = s.trim();
+  if (!MAC_RE.test(v)) return false;
+  const compact = v.replace(/[:-]/g, '').toLowerCase();
+  if (compact === '000000000000' || compact === 'ffffffffffff') return false;
+  const first = Number.parseInt(compact.slice(0, 2), 16);
+  return (first & 1) === 0;
+}
+
 /** Safe target for ping/traceroute/nslookup argv arrays (never shell metacharacters). */
 export function isHostnameOrIp(s: string): boolean {
   const v = s.trim();

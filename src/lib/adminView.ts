@@ -1,4 +1,5 @@
 // Administration page helpers (U-R5r): scheduled-reboot time, field checks and the LuCI map rows.
+import { tr } from './i18n';
 import type { RebootSchedule, SysCfg } from './system';
 import { hostnameProblem, isClockTime, isHostnameOrIp, isIntIn, passwordProblem } from './validate';
 
@@ -15,6 +16,31 @@ export const DOW = [
 
 export const ADMIN_PASSWORD_MAX = 128;
 
+/** Format a Unix-time Date in the router's configured IANA timezone instead of the browser's (ADM-06). */
+export function formatRouterClock(clock: Date, zonename?: string): { time: string; date: string } {
+  const tz = zonename?.trim() || undefined;
+  const pick = (fn: (optTz?: string) => string): string => {
+    if (!tz) return fn(undefined);
+    try {
+      return fn(tz);
+    } catch {
+      return fn('UTC');
+    }
+  };
+  return {
+    time: pick((t) => clock.toLocaleTimeString(undefined, t ? { timeZone: t } : undefined)),
+    date: pick((t) =>
+      clock.toLocaleDateString(undefined, {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        ...(t ? { timeZone: t } : {})
+      })
+    )
+  };
+}
+
 export const schedTimeText = (s: Pick<RebootSchedule, 'hour' | 'minute'>): string =>
   !Number.isInteger(s.hour) ? '' : String(s.hour).padStart(2, '0') + ':' + String(s.minute).padStart(2, '0');
 
@@ -24,10 +50,17 @@ export function parseSchedTime(value: string): { hour: number; minute: number } 
   return { hour: Number(h ?? NaN), minute: Number(m ?? NaN) };
 }
 
-/** A hostname LuCI already set is kept as is; a changed one must be valid. */
-export function hostnameChangeProblem(cfg: SysCfg, orig: string): string {
+/** A hostname LuCI already set is kept as is; a changed one must be valid and unique across mesh peers (ADM-09). */
+export function hostnameChangeProblem(cfg: SysCfg, orig: string, peerNames: readonly string[] = []): string {
   const origHost = orig ? (JSON.parse(orig) as SysCfg).hostname : '';
-  return cfg.hostname === origHost ? '' : hostnameProblem(cfg.hostname);
+  if (cfg.hostname === origHost) return '';
+  const bad = hostnameProblem(cfg.hostname);
+  if (bad) return bad;
+  const want = cfg.hostname.trim().toLowerCase();
+  const clash = peerNames.find((n) => n.trim().toLowerCase() === want);
+  return clash
+    ? tr('adminView.nameTakenByAp', 'An access point already has the name "{name}". Choose a different name so .local addresses do not clash.', { name: clash })
+    : '';
 }
 
 export function ntpServerList(text: string): { servers: string[]; problem: string } {

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseArpTable, buildTopologyScope, resolveClients, stripLocalDomain } from '../src/lib/clients';
-import { savedDeviceNames } from '../src/lib/net';
+import { getNeighbors, savedDeviceNames } from '../src/lib/net';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
 import { fixture } from './helpers/fixture';
 
 // Regression (user report 2026-12-14): Wi-Fi stations with only an IPv6 address were dropped while
@@ -519,4 +520,49 @@ test('a device on an access point\'s Wi-Fi is not wired: best heard entry, bad e
   assert.deepEqual([at(1)?.band, at(1)?.signal], ['?', 0], 'known from Wi-Fi: not called wired');
   assert.equal(at(2)?.band, 'wired');
   assert.equal(at(3)?.band, '5', 'on the Wi-Fi of this router now');
+});
+
+test('HW-188: getNeighbors uses flux.clients get when /proc/net/arp is denied by rpcd symlink check', async () => {
+  const denied = () => ubusError(6);
+  const fromNetlink = createMockRouter({
+    handlers: {
+      'flux.clients.get': () => ({
+        available: true,
+        neighbors: [{ ip: '192.168.1.2', mac: 'aa:bb:cc:dd:ee:02', dev: 'br-lan', nud: 'reachable' }],
+        fdb: []
+      }),
+      'file.read': denied
+    }
+  });
+  try {
+    assert.deepEqual(await getNeighbors(), [
+      { ip: '192.168.1.2', mac: 'AA:BB:CC:DD:EE:02', dev: 'br-lan', state: 'reachable' }
+    ]);
+  } finally {
+    fromNetlink.restore();
+  }
+
+  const fallback = createMockRouter({
+    handlers: { 'flux.clients.get': () => ubusError(3) },
+    files: {
+      '/proc/net/arp':
+        'IP address HW type Flags HW address Mask Device\n192.168.1.9 0x1 0x2 02:00:00:00:00:09 * br-lan\n192.168.1.8 0x1 0x0 00:00:00:00:00:00 * br-lan\n'
+    }
+  });
+  try {
+    assert.deepEqual(await getNeighbors(), [
+      { ip: '192.168.1.9', mac: '02:00:00:00:00:09', dev: 'br-lan', state: 'reachable' }
+    ]);
+  } finally {
+    fallback.restore();
+  }
+
+  const bothFail = createMockRouter({
+    handlers: { 'flux.clients.get': () => ubusError(3), 'file.read': denied }
+  });
+  try {
+    await assert.rejects(getNeighbors());
+  } finally {
+    bothFail.restore();
+  }
 });

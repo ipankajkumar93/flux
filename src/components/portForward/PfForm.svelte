@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { tr } from '../../lib/i18n';
   // Open access / edit form: preset chips, rule name, target device, ports, protocol, advanced.
   import type { Client } from '../../lib/net';
@@ -14,6 +15,8 @@
     onCancel: () => void;
   }
   let { form = $bindable(), editing, clients, busy, onSave, onCancel }: Props = $props();
+  // Open Advanced options automatically when editing a rule that already sets them, without snapping shut while typing.
+  let advOpen = $state(untrack(() => editing && Boolean(form.srcIp.trim() || !form.reflection)));
 
   const PICKED =
     'border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft);color:var(--accent-deep)';
@@ -101,7 +104,7 @@
         </select>
       </div>
     </div>
-    <details class="adv u-mt-4">
+    <details class="adv u-mt-4" bind:open={advOpen}>
       <summary>{tr('pfForm.advancedOptions', 'Advanced options')}</summary>
       <div class="advb">
         <div class="form-row">

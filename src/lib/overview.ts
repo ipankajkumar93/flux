@@ -285,6 +285,16 @@ export interface TopoHub {
   count: number;
 }
 
+/** Clients attached directly to this router for the topology hubs (AP clients live under Beacons). */
+export const topologyClients = (
+  clients: readonly Client[],
+  { gatewayIp, apByMac }: Pick<FleetView, 'gatewayIp' | 'apByMac'>
+): Client[] =>
+  clients.filter((c) => {
+    const ip = gatewayIp && apByMac[c.mac.toUpperCase()]?.apIp;
+    return ip ? ip === gatewayIp : !c.viaAp;
+  });
+
 /** Hubs in fixed band order (empty bands left out), then Beacons when the fleet has any. */
 export function topologyHubs(
   clients: readonly Client[],

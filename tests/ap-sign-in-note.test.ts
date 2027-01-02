@@ -48,7 +48,7 @@ test('no list or table beside the notice says "Not signed in" again', () => {
   for (const name of ['WifiScheduleApStatus', 'SnapshotPeers', 'AutoChannelPanel', 'BackhaulPanel']) {
     const src = files.find((f) => f.name === `${name}.svelte`)?.src ?? '';
     assert.match(src, /const listed = \$derived\(\w+\.filter\(\(r\) => (!r\.signIn|r\.problem !== 'signIn')\)\)/, name);
-    assert.match(src, /\{#if listed\.length\}\s*<ul/, `${name}: no empty list`);
+    assert.match(src, /\{#if (?:!error && mode !== 'off' && )?listed\.length\}\s*(?:<ul|<div class="ap-tbl-wrap)/, `${name}: no empty list`);
     assert.match(src, /\{#each listed as r /, name);
   }
 });

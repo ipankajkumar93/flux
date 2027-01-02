@@ -17,6 +17,7 @@ import { sh, trySh, uciGet, uciChanges, uciEquivalent, waitFor } from './lib/rou
 import { signIn, openRoute, keepChanges } from './lib/ui';
 import { probeWifi, cleanupProbe } from './lib/wifiClient';
 import { DUT, PEER, COLUMN, ON_AP, rowId, expectColumn } from './lib/dut';
+import { proof } from './lib/proof';
 
 test.skip(COLUMN === 'adopted', 'Country / Security are Managed by Gateway on an Adopted AP: W-LOCK-ADP');
 
@@ -79,7 +80,11 @@ async function wizard(page: Page, country: string, enc: string, peek: boolean) {
   await m.getByRole('button', { name: /Next: Internet/ }).click();
   await m.getByRole('button', { name: /Next: Wi-Fi/ }).click();
   await m.getByRole('button', { name: '2.4 GHz only' }).click();
-  await m.locator('.form-row').filter({ hasText: /^\s*Security/ }).getByRole('combobox').selectOption(enc);
+  await m
+    .locator('.form-row')
+    .filter({ hasText: /^\s*Security/ })
+    .getByRole('combobox')
+    .selectOption(enc);
   if (peek) {
     const key = m.getByLabel('Wi-Fi password');
     const row = m.locator('.form-row').filter({ hasText: 'Wi-Fi password' });
@@ -93,27 +98,64 @@ async function wizard(page: Page, country: string, enc: string, peek: boolean) {
   expect(await waitFor(() => uciChanges(DUT) === '', 60_000), 'nothing staged').toBe(true);
 }
 
-test(`@mutate @wz5 ${rowId('WZ5')} Wizard Show password, Country / region, Security → regdomain + hostapd + a WPA2 client; back`, async ({ page }) => {
+test(`@mutate @wz5 ${rowId('WZ5')} Wizard Show password, Country / region, Security → regdomain + hostapd + a WPA2 client; back`, async ({
+  page
+}) => {
   test.setTimeout(1_200_000);
   await signIn(page, DUT);
   await wizard(page, away, 'psk2', true);
-  expect(trySh(DUT, `ubus call session login '{"username":"root","password":""}'`) ?? '', 'root password untouched (Show password only peeked)').toContain('ubus_rpc_session');
-  expect([uciGet(DUT, 'wireless.radio0.country'), uciGet(DUT, 'wireless.radio1.country')], 'every radio').toEqual([away, away]);
-  expect(await waitFor(() => new RegExp(`country ${away}`).test(trySh(DUT, 'iw reg get') ?? ''), 60_000), `kernel regdomain ${away}`).toBe(true);
+  expect(
+    trySh(DUT, `ubus call session login '{"username":"root","password":""}'`) ?? '',
+    'root password untouched (Show password only peeked)'
+  ).toContain('ubus_rpc_session');
+  proof(rowId('WZ5'), 'Show password shows the typed password and hides it again, in step 1 and 3');
+  proof(rowId('WZ5'), 'the admin password is untouched');
+  expect([uciGet(DUT, 'wireless.radio0.country'), uciGet(DUT, 'wireless.radio1.country')], 'every radio').toEqual([
+    away,
+    away
+  ]);
+  expect(
+    await waitFor(() => new RegExp(`country ${away}`).test(trySh(DUT, 'iw reg get') ?? ''), 60_000),
+    `kernel regdomain ${away}`
+  ).toBe(true);
   expect(uciGet(DUT, 'wireless.default_radio0.encryption')).toBe('psk2');
-  expect(await waitFor(() => /^wpa_key_mgmt=.*WPA-PSK/m.test(conf0()) && !/^wpa_key_mgmt=.*SAE/m.test(conf0()), 60_000), `hostapd WPA2 only: ${conf0().match(/^wpa_key_mgmt=.*$/m)?.[0]}`).toBe(true);
+  expect(
+    await waitFor(() => /^wpa_key_mgmt=.*WPA-PSK/m.test(conf0()) && !/^wpa_key_mgmt=.*SAE/m.test(conf0()), 60_000),
+    `hostapd WPA2 only: ${conf0().match(/^wpa_key_mgmt=.*$/m)?.[0]}`
+  ).toBe(true);
   expect(await waitFor(() => online(), 90_000, 5000), 'uplink online').toBe(true);
+  proof(
+    rowId('WZ5'),
+    ON_AP
+      ? 'the country is on every radio and in the kernel'
+      : 'the country is on every radio and in the kernel; the internet stays up'
+  );
   const bssid = sh(DUT, "iw dev phy0-ap0 info | sed -n 's/^\\s*addr //p'").trim();
   // AP columns: no DHCP (R2 hands out no addresses; the client radio is on R1, the DHCP server itself).
-  const join = probeWifi(PEER, 'phy0', uciGet(DUT, 'wireless.default_radio0.ssid'), uciGet(DUT, 'wireless.default_radio0.key'), 'psk', !ON_AP, bssid);
-  expect(join.joined && (ON_AP || Boolean(join.lease)), `a WPA2 client joins ${ON_AP ? 'R2' : 'R1'}: ${join.detail}`).toBe(true);
+  const join = probeWifi(
+    PEER,
+    'phy0',
+    uciGet(DUT, 'wireless.default_radio0.ssid'),
+    uciGet(DUT, 'wireless.default_radio0.key'),
+    'psk',
+    !ON_AP,
+    bssid
+  );
+  expect(
+    join.joined && (ON_AP || Boolean(join.lease)),
+    `a WPA2 client joins ${ON_AP ? 'R2' : 'R1'}: ${join.detail}`
+  ).toBe(true);
+  proof(rowId('WZ5'), 'WPA2 only is what the radio runs, and a WPA2 client joins');
   expect(sh(PEER, 'uci export wireless'), `${ON_AP ? 'R1' : 'R2'} untouched in this tab (S-10)`).toBe(r2w);
   if (ON_AP) expect(lanSnap(), 'R2 network/dhcp/firewall untouched (Internet via LAN)').toBe(lan0);
 
   await page.reload();
   await signIn(page, DUT);
   await wizard(page, home, 'sae-mixed', false);
-  expect(await waitFor(() => new RegExp(`country ${home}`).test(trySh(DUT, 'iw reg get') ?? ''), 60_000), `kernel regdomain ${home} again`).toBe(true);
+  expect(
+    await waitFor(() => new RegExp(`country ${home}`).test(trySh(DUT, 'iw reg get') ?? ''), 60_000),
+    `kernel regdomain ${home} again`
+  ).toBe(true);
   expect(await waitFor(() => /^wpa_key_mgmt=.*SAE/m.test(conf0()), 60_000), 'SAE back').toBe(true);
   expect(await waitFor(() => online(), 90_000, 5000), 'uplink online').toBe(true);
   if (ON_AP) {
@@ -127,10 +169,16 @@ test(`@mutate @wz5 ${rowId('WZ5')} Wizard Show password, Country / region, Secur
   const ft = "\toption ieee80211r '1'\n\toption ft_over_ds '0'\n";
   const exp = { ...s0 };
   if (ON_AP && !/config wifi-iface 'default_radio0'\n(?:\t[^\n]*\n)*?\toption ieee80211r '1'/.test(s0.wireless)) {
-    exp.wireless = s0.wireless.replace(/(config wifi-iface 'default_radio0'\n(?:\t[^\n]*\n)*)/, `$1${ft}`).replace(/\toption ieee80211r '0'\n(?=(?:\t[^\n]*\n)*\toption ieee80211r '1')/, '');
+    exp.wireless = s0.wireless
+      .replace(/(config wifi-iface 'default_radio0'\n(?:\t[^\n]*\n)*)/, `$1${ft}`)
+      .replace(/\toption ieee80211r '0'\n(?=(?:\t[^\n]*\n)*\toption ieee80211r '1')/, '');
   }
   for (const c of ['wireless', 'system'] as const) {
-    if (now[c] !== exp[c]) console.log(`WZ5 ${c}: ${uciEquivalent(now[c], exp[c]) ? 'only option order differs' : `differs:\n--- expected\n${exp[c]}\n--- now\n${now[c]}`}`);
+    if (now[c] !== exp[c])
+      console.log(
+        `WZ5 ${c}: ${uciEquivalent(now[c], exp[c]) ? 'only option order differs' : `differs:\n--- expected\n${exp[c]}\n--- now\n${now[c]}`}`
+      );
     expect(uciEquivalent(now[c], exp[c]), `${c} as at the start (+ the wizard's 802.11r defaults on an AP)`).toBe(true);
   }
+  proof(rowId('WZ5'), 'back again: settings as before');
 });

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
+  import { closing } from '../lib/uiMotion';
   import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
@@ -76,7 +77,7 @@
 </script>
 
 {#if $rebootingState.active}
-  <div class="overlay">
+  <div class="overlay" use:closing>
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rb-title" use:dialogFocus>
       <div class="rb-spin"><Icon name="i-refresh" size={28} /></div>
       <h3 id="rb-title">{$rebootingState.reason || tr('rebootWait.rebootingRouter', 'Rebooting router…')}</h3>

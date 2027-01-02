@@ -13,11 +13,13 @@
   import { getBeaconClient } from '../../lib/beaconSession';
   import { startRollbackConfirm } from '../../lib/confirm';
   import { errorText } from '../../lib/errors';
+  import { nodeBadge } from '../../lib/fleet';
   import { tr } from '../../lib/i18n';
   import { session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import { defaultUbusClient } from '../../lib/ubus';
   import { setRadioChannel, waitForRadiosHealthy } from '../../lib/wireless';
+  import ApNodeIdentity from '../ApNodeIdentity.svelte';
   import ApSignInNote from '../ApSignInNote.svelte';
   import Help from '../Help.svelte';
   import Icon from '../Icon.svelte';
@@ -86,6 +88,7 @@
   const locked = $derived(routers.filter((r) => r.problem === 'signIn'));
   // The note names the locked ones; the list holds only the others.
   const listed = $derived(routers.filter((r) => r.problem !== 'signIn'));
+  const hasAps = $derived(routers.some((r) => Boolean(r.ip)));
 
   async function move(router: AutoChannelRouter, radio: AutoChannelRadio) {
     if (busy || !radio.better) return;
@@ -169,70 +172,93 @@
         {/if}
       </p>
 
-      {#if mode !== 'off'}
-        {#if locked.length}
-          <div class="u-mt-18">
-            <ApSignInNote nodes={locked} disabled={busy} onSignedIn={load}>
-              {tr('autoChannel.signInWhy', 'Channels there are not shown or set until you sign in.')}
-            </ApSignInNote>
-          </div>
-        {/if}
-        {#if listed.length}
-          <ul class="ac-list">
-            {#each listed as r (r.ip)}
-              <li class="ac-router">
-                <b class="ac-name">{r.name}</b>
+      {#if mode !== 'off' && locked.length}
+        <div class="u-mt-18">
+          <ApSignInNote nodes={locked} disabled={busy} onSignedIn={load}>
+            {tr('autoChannel.signInWhy', 'Channels there are not shown or set until you sign in.')}
+          </ApSignInNote>
+        </div>
+      {/if}
+    {/if}
+  </div>
+  {#if !error && mode !== 'off' && listed.length}
+    <div class="ap-tbl-wrap ac-list">
+      <table class="clients ap-tbl">
+        <thead>
+          <tr>
+            <th>{tr('common.router', 'Router')}</th>
+            <th>{tr('common.mode', 'Mode')}</th>
+            <th>{tr('common.status', 'Status')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each listed as r (r.ip)}
+            <tr class="ac-router">
+              <td><ApNodeIdentity name={r.name} ip={r.ip} /></td>
+              <td>
+                {#if r.ip}
+                  <span class={nodeBadge('adopt')}>{tr('common.adoptedAp', 'Adopted AP')}</span>
+                {:else if hasAps}
+                  <span class={nodeBadge('gw')}>{tr('common.gateway', 'Gateway')}</span>
+                {:else}
+                  <span class="hint">—</span>
+                {/if}
+              </td>
+              <td>
                 {#if r.problem === 'update'}
                   <span class="hint">{tr('autoChannel.updateFirst', 'Update Flux on this router first.')}</span>
                 {:else if r.problem === 'failed'}
                   <span class="hint">{r.error}</span>
-                {:else if r.mode !== mode}
-                  <span class="hint">
-                    {tr('autoChannel.differs', 'Uses another setting. Choose one above to set it here too.')}
-                  </span>
-                {:else if !r.radios.length}
-                  <span class="hint">
-                    {tr('autoChannel.noReading', 'No reading yet. The first one comes within 15 minutes.')}
-                  </span>
                 {:else}
-                  <ul class="ac-radios">
-                    {#each r.radios as radio (radio.id)}
-                      {@const v = radioVerdict(radio, r.mode)}
-                      <li class="ac-radio">
-                        <span class="ac-band">
-                          {tr('autoChannel.bandChannel', '{band}, channel {ch}', {
-                            band: bandName(radio.band),
-                            ch: radio.channel
-                          })}
-                        </span>
-                        <span class="hint ac-busy">
-                          {#if radio.busy !== null}{tr('autoChannel.busyShare', '{pct}% busy', { pct: radio.busy })}{/if}
-                        </span>
-                        <span
-                          class="statechip ac-verdict {v.tone === 'ok'
-                            ? 'st-ok'
-                            : v.tone === 'warn'
-                              ? 'st-sched'
-                              : 'st-off'}"
-                        >
-                          {v.text}
-                        </span>
-                        {#if radio.better && !radio.fixed && !readOnly}
-                          <button class="btn sm" type="button" disabled={busy} onclick={() => move(r, radio)}>
-                            {tr('autoChannel.moveNow', 'Switch to {ch}', { ch: radio.better })}
-                          </button>
-                        {/if}
-                      </li>
-                    {/each}
-                  </ul>
+                  {#if r.mode !== mode}
+                    <div class="hint u-mb-4">
+                      {tr('autoChannel.differs', 'Uses another setting. Choose one above to set it here too.')}
+                    </div>
+                  {/if}
+                  {#if !r.radios.length}
+                    <span class="hint">
+                      {tr('autoChannel.noReading', 'No reading yet. The first one comes within 15 minutes.')}
+                    </span>
+                  {:else}
+                    <ul class="ac-radios">
+                      {#each r.radios as radio (radio.id)}
+                        {@const v = radioVerdict(radio, r.mode)}
+                        <li class="ac-radio">
+                          <span class="ac-band">
+                            {tr('autoChannel.bandChannel', '{band}, channel {ch}', {
+                              band: bandName(radio.band),
+                              ch: radio.channel
+                            })}
+                          </span>
+                          <span class="hint ac-busy">
+                            {#if radio.busy !== null}{tr('autoChannel.busyShare', '{pct}% busy', { pct: radio.busy })}{/if}
+                          </span>
+                          <span
+                            class="statechip ac-verdict {v.tone === 'ok'
+                              ? 'st-ok'
+                              : v.tone === 'warn'
+                                ? 'st-sched'
+                                : 'st-off'}"
+                          >
+                            {v.text}
+                          </span>
+                          {#if radio.better && !radio.fixed && !readOnly}
+                            <button class="btn sm ac-move" type="button" disabled={busy} onclick={() => move(r, radio)}>
+                              {tr('autoChannel.moveNow', 'Switch to {ch}', { ch: radio.better })}
+                            </button>
+                          {/if}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
                 {/if}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      {/if}
-    {/if}
-  </div>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -244,60 +270,36 @@
     margin: 18px 0 0;
     text-align: center;
   }
-  .ac-list,
   .ac-radios {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 10px;
-  }
-  .ac-list {
-    margin-top: 18px;
-    padding-top: 18px;
-    border-top: 1px solid var(--line-soft);
-    gap: 14px;
-  }
-  .ac-router {
-    display: grid;
-    grid-template-columns: minmax(110px, 140px) minmax(0, 1fr);
-    gap: 6px 16px;
-    align-items: start;
-  }
-  .ac-name {
-    overflow-wrap: anywhere;
-    line-height: 24px;
-  }
-  .ac-router > .hint {
-    line-height: 24px;
+    gap: 8px;
   }
   .ac-radio {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 12px;
-    min-height: 24px;
+    gap: 6px 10px;
+    min-height: 26px;
   }
   .ac-band {
-    min-width: 140px;
+    min-width: 136px;
   }
   .ac-busy {
-    min-width: 66px;
+    min-width: 62px;
   }
   .ac-verdict {
-    flex: 0 1 auto;
     white-space: normal;
   }
-  @media (max-width: 640px) {
-    .ac-router {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .ac-move {
+    flex: 0 0 auto;
+  }
+  @media (max-width: 760px) {
+    .ac-band,
     .ac-busy {
       min-width: 0;
-    }
-    .ac-name,
-    .ac-router > .hint {
-      line-height: 1.5;
     }
   }
 </style>

@@ -13,7 +13,7 @@
   import Notice from '../components/Notice.svelte';
   import { errorText } from '../lib/errors';
   import { loadTailscale, setTailscaleOptions, tailscaleUp, tailscaleDown, type TsStatus } from '../lib/tailscale';
-  import { getWan, isCgnatIp } from '../lib/net';
+  import { findCgnatUplinkIp } from '../lib/net';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -34,8 +34,8 @@
   }
   onMount(() => {
     void load();
-    void getWan().then(
-      (w) => (sameRange = isCgnatIp(w.ipv4) ? (w.ipv4 ?? '') : ''),
+    void findCgnatUplinkIp().then(
+      (ip) => (sameRange = ip),
       () => undefined // no answer, no remark
     );
   });

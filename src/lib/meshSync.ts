@@ -5,6 +5,7 @@ import { tr } from './i18n';
 import { LEAVE_NETWORK } from './leaveNetwork';
 import { DEFAULT_NETMASK, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
+import { confirmState } from './confirm';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, pairSignedIn, signOutBeacon } from './beaconSession';
 import { isUnpaired, notePairing } from './meshPairing';
 import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, steeringFromUsteer, type JoinV3Ssid, type MeshSteering, macFilterOf } from './meshCrypto';
@@ -270,6 +271,19 @@ export interface SyncBeaconOutcome {
   scheduleError?: string;
 }
 
+const SYNC_ROLLBACK_MSG = () =>
+  tr(
+    'mesh.syncRollbackPending',
+    'A change is waiting to be kept or reverted on the Gateway. Finish it before syncing access points.'
+  );
+
+/** True when this tab or the Gateway's rpcd has an unconfirmed rollback window (COMBO-07). */
+async function gatewayRollbackPending(client: UbusClient = defaultUbusClient): Promise<boolean> {
+  if (client === defaultUbusClient && get(confirmState).active) return true;
+  const st = await callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0, timeoutMs: TIMEOUT_MS.meshStatusConfirm }, client).catch(() => null);
+  return st?.rollback_pending === true;
+}
+
 /** Push Gateway Main LAN Wi-Fi profile to a single signed-in Adopted AP via flux.ap. */
 export async function syncSingleAdoptedBeacon(
   ip: string,
@@ -277,6 +291,9 @@ export async function syncSingleAdoptedBeacon(
 ): Promise<SyncBeaconOutcome> {
   const targetIp = ip.trim();
   if (!targetIp) return { ok: false, ip: targetIp, error: 'Missing beacon IP' };
+  if (await gatewayRollbackPending()) {
+    return { ok: false, ip: targetIp, error: SYNC_ROLLBACK_MSG() };
+  }
   const auth = getBeaconAuthState(targetIp);
   if (!auth.authenticated) {
     const err = 'Sign in to this beacon first to sync Wi-Fi settings.';
@@ -386,6 +403,9 @@ export async function syncAdoptedBeacons(opts?: {
 }): Promise<FleetSyncResult> {
   meshSyncState.update((st) => ({ ...st, syncing: true }));
   try {
+    if (await gatewayRollbackPending()) {
+      throw new Error(SYNC_ROLLBACK_MSG());
+    }
     const gw = opts?.profile ?? (await readGatewayMainWifiProfile());
     let nodes = opts?.nodes;
     if (!nodes) {

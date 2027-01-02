@@ -167,7 +167,12 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
         }
         if (obj === 'flux.mesh' && method === 'info') return { dawn: true };
         if (obj === 'flux.mesh' && method === 'nodes') {
-          return { nodes: [{ name: 'main', ip: '192.168.1.1', role: 'controller', self: true }] };
+          return {
+            nodes: [
+              { name: 'main', ip: '192.168.1.1', role: 'controller', self: true },
+              { name: 'loft-ap', ip: '192.168.1.5', role: 'agent', backhaul: 'wireless', online: true, self: false }
+            ]
+          };
         }
         if (obj === 'flux.mesh' && method === 'leave') {
           leftMeshCalls++;
@@ -191,6 +196,7 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   assert.equal(leftMeshCalls, 0, 'Cancel in the popup leaves nothing');
   assert.equal(asked[0]?.title, 'Leave the mesh?');
   assert.equal(asked[0]?.danger, true);
+  assert.match(asked[0]?.paragraphs?.join(' ') ?? '', /loft-ap.*Wi-Fi only.*cut off/i);
   answerConfirm = true;
   await ctrlHandlers.get('.mx-leave')?.();
   await new Promise((r) => setTimeout(r, 10));
@@ -708,4 +714,67 @@ test('U-TD0: Seamless roaming toggle shows configured state and hint when all LA
   // Older flux.mesh without new fields -> no false warning
   const legacy = await runCase({ role: 'controller', roaming: true });
   assert.doesNotMatch(legacy.html, /mx-roam-hint"/);
+});
+
+test('HW-170: leftover /etc/config/usteer after uninstall never enables steering when flux.mesh info reports usteer: false', async () => {
+  ensureBrowserShims();
+  let html = '';
+  const container: FakeContainer = {
+    get innerHTML() { return html; },
+    set innerHTML(v: string) { html = v; },
+    querySelector: () => null
+  };
+  (globalThis as Record<string, unknown>).document = { hidden: false };
+  const cleanup = meshPlugin.mount(container, {
+    ubus: {
+      uciGet: async (cfg: string) =>
+        cfg === 'usteer'
+          ? { values: { '@usteer[0]': { '.type': 'usteer', network: 'lan', band_steering_interval: '30' } } }
+          : { values: {} },
+      call: async (obj: string, method: string) => {
+        if (obj === 'flux.mesh' && method === 'status') return { role: 'controller', roaming: true, roaming_active: true, lan_ap_total: 2, lan_ap_enabled: 2 };
+        if (obj === 'flux.mesh' && method === 'info') return { usteer: false, dawn: false, usteer_active: false, dawn_active: false, engine: 'none', wnm: true };
+        if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
+        return {};
+      }
+    },
+    toast: () => {}
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  if (typeof cleanup === 'function') cleanup();
+  assert.match(html, /class="mx-bandsteer"[^>]*disabled/);
+  assert.match(html, /class="mx-roamassist-toggle"[^>]*disabled/);
+  assert.match(html, /install <span class="mono">usteer<\/span>/i);
+});
+
+test('HW-170 (Adopted AP): missing usteer still shows the install usteer tip next to the Gateway-managed hint', async () => {
+  ensureBrowserShims();
+  let html = '';
+  const container: FakeContainer = {
+    get innerHTML() { return html; },
+    set innerHTML(v: string) { html = v; },
+    querySelector: () => null
+  };
+  (globalThis as Record<string, unknown>).document = { hidden: false };
+  const cleanup = meshPlugin.mount(container, {
+    ubus: {
+      uciGet: async (cfg: string) =>
+        cfg === 'usteer'
+          ? { values: { '@usteer[0]': { '.type': 'usteer', network: 'lan', band_steering_interval: '30' } } }
+          : { values: {} },
+      call: async (obj: string, method: string) => {
+        if (obj === 'flux.mesh' && method === 'status') return { role: 'agent', mode: 'adopt', gateway_ip: '192.168.1.1', roaming: true, roaming_active: false };
+        if (obj === 'flux.mesh' && method === 'info') return { usteer: false, dawn: false, usteer_active: false, dawn_active: false, engine: 'none', wnm: true };
+        if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
+        return {};
+      }
+    },
+    toast: () => {}
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  if (typeof cleanup === 'function') cleanup();
+  assert.match(html, /mx-managed-hint/);
+  assert.match(html, /class="mx-bandsteer"[^>]*disabled/);
+  assert.match(html, /class="mx-roamassist-toggle"[^>]*disabled/);
+  assert.match(html, /install <span class="mono">usteer<\/span>/i);
 });

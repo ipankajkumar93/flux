@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
+  import { closing } from '../lib/uiMotion';
   import Icon from './Icon.svelte';
   import { confirmState, keepChanges, revertChanges } from '../lib/confirm';
   import { t } from '../lib/i18n';
@@ -16,7 +17,7 @@
 </script>
 
 {#if $confirmState.active}
-  <div class="overlay">
+  <div class="overlay" use:closing>
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ca-title" tabindex="-1" use:focusOnOpen use:dialogFocus>
       <div class="ca-head">
         <div class="ca-head-l">

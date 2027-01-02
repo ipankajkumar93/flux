@@ -132,15 +132,21 @@ test('C-76: night mode restores each LED trigger', async () => {
 });
 
 test('C-78: SMB share is read-only by default; write is an explicit opt-in', async () => {
-  const router = createMockRouter({ uci: { ksmbd: {} }, handlers: { 'file.exec': () => ({ code: 0 }) } });
+  const router = createMockRouter({
+    uci: { ksmbd: {} },
+    stats: { '/mnt/sda1': { type: 'directory' } },
+    handlers: { 'file.exec': () => ({ code: 0 }) }
+  });
   try {
     await setSmb(true, '/mnt/sda1', null, 'ksmbd');
     const sec = Object.values(router.uci.ksmbd)[0] as Record<string, string>;
     assert.equal(sec.read_only, 'yes');
+    assert.equal(sec.force_root, undefined);
     assert.equal(sec.create_mask, '0644');
     const id = Object.keys(router.uci.ksmbd)[0]!;
     await setSmb(true, '/mnt/sda1', id, 'ksmbd', true);
     assert.equal(router.uci.ksmbd[id].read_only, 'no');
+    assert.equal(router.uci.ksmbd[id].force_root, '1');
   } finally {
     router.restore();
   }

@@ -9,11 +9,15 @@
     busy: boolean;
     phase: string;
     error: string;
+    /** Router CPU busy % sampled during the newest speed test (SPD-01). */
+    latestCpuPct?: number | undefined;
+    /** SQM shaping active on the router (SPD-03). */
+    sqmActive?: boolean | undefined;
     /** The built-in HTTPS test can be offered after another tool failed. */
     httpFallback: boolean;
     onRunHttp: () => void;
   }
-  let { hasTool, busy, phase, error, httpFallback, onRunHttp }: Props = $props();
+  let { hasTool, busy, phase, error, latestCpuPct, sqmActive, httpFallback, onRunHttp }: Props = $props();
 </script>
 
 {#if !hasTool}
@@ -45,5 +49,17 @@
         </button>
       {/if}
     {/snippet}
+  </Notice>
+{/if}
+{#if !busy && sqmActive}
+  <Notice tone="info">
+    <b>{tr('speedUptime.sqmLimitingTitle', 'SQM is active.')}</b>
+    {tr('speedUptime.sqmLimitingBody', 'Results are capped by your configured SQM bandwidth limits.')}
+  </Notice>
+{/if}
+{#if !busy && latestCpuPct !== undefined && latestCpuPct >= 85}
+  <Notice tone="info">
+    <b>{tr('speedUptime.cpuLimitingTitle', 'Router CPU was busy ({pct}%).', { pct: latestCpuPct })}</b>
+    {tr('speedUptime.cpuLimitingBody', 'The processor may have limited the last speed test result.')}
   </Notice>
 {/if}

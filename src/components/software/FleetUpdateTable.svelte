@@ -140,6 +140,7 @@
         <label class="u-flex u-items-center u-gap-8 u-min-w-0 u-cursor-pointer">
           <input
             type="checkbox"
+            aria-label={`Select ${r.name} for update`}
             title={rowTitle(r)}
             checked={selectedIps.has(r.ip) && r.hasUpdate}
             disabled={!r.hasUpdate || $session.readOnly}

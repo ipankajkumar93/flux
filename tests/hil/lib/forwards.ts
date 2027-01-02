@@ -99,7 +99,7 @@ export const forwardRow = (page: Page, name: string) =>
 
 export async function editForward(page: Page, name: string, change: ForwardForm): Promise<void> {
   await openRoute(page, 'port-forwarding');
-  await forwardRow(page, name).getByRole('button', { name: 'Edit' }).click();
+  await forwardRow(page, name).getByRole('button', { name: 'Edit', exact: true }).click();
   await fill(page, change);
   await main(page).getByRole('button', { name: 'Save changes' }).click();
   await applyReview(page);

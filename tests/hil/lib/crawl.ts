@@ -95,10 +95,12 @@ export async function actionsIn(page: Page, root = '.main'): Promise<string[]> {
   // placeholder-only name is kept but marked, since it disappears once the field has a value.
   const flagged = page.locator(`${root} [data-hil-unnamed]`);
   for (const el of await flagged.all()) {
-    const i = Number(await el.getAttribute('data-hil-unnamed'));
+    const raw = await el.getAttribute('data-hil-unnamed', { timeout: 1000 }).catch(() => null);
+    if (raw == null) continue;
+    const i = Number(raw);
     const snap = await el.ariaSnapshot({ timeout: 2000 }).catch(() => '');
     const real = snap.match(/^- \w+ "((?:[^"\\]|\\.)+)"/)?.[1];
-    const ph = await el.getAttribute('placeholder');
+    const ph = await el.getAttribute('placeholder', { timeout: 1000 }).catch(() => null);
     if (real)
       names[i] = `${names[i]!.split(':')[0]}:${real === ph ? `?placeholder-only(${real})` : real}`.slice(0, 120);
   }

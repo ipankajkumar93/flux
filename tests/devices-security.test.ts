@@ -357,10 +357,11 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
       'file.write': (p) => { writtenFiles[String(p.path)] = String(p.data ?? ''); return {}; },
       'file.exec': (p) => {
         if (String(p.command).includes('wg')) {
-          return {
-            code: 0,
-            stdout: 'wg0\tPRIV\tSERVERPUBKEY\t51820\toff\nwg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t(none)\t1.2.3.4:1111\t10.66.66.2/32\t1700000000\t1024\t2048\n'
-          };
+          const args = Array.isArray(p.params) ? p.params.map(String) : [];
+          if (args.includes('dump')) throw new Error('must never call wg show all dump');
+          if (args.includes('public-key')) return { code: 0, stdout: 'wg0\tSERVERPUBKEY\n' };
+          if (args.includes('latest-handshakes')) return { code: 0, stdout: 'wg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t1700000000\n' };
+          if (args.includes('transfer')) return { code: 0, stdout: 'wg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t1024\t2048\n' };
         }
         return { code: 0, stdout: '' };
       }
@@ -396,8 +397,8 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
     assert.ok(router.calls.slice(beforeDelCalls).some((c) => c.object === 'network.interface.wg0' && c.method === 'up'));
 
     // Invalid WireGuard config must reject cleanly
-    await assert.rejects(() => addWgClient('Broken', '[Interface]\n'), /Not a valid WireGuard config/);
-    await addWgClient('VeryLongProviderNameHere', '[Interface]\nPrivateKey = K1\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = P1\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 0.0.0.0/0, ::/0');
+    await assert.rejects(() => addWgClient('Broken', '[Interface]\n'), /Missing WireGuard private key/i);
+    await addWgClient('VeryLongProviderNameHere', '[Interface]\nPrivateKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 0.0.0.0/0, ::/0');
     const clientWg = (await loadVpn()).wg.find((w) => w.role === 'client')!;
     assert.ok(clientWg.id.length <= 15);
     assert.ok(router.uci.firewall.wan.network!.includes(clientWg.id));

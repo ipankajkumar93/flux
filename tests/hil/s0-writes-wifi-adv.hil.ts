@@ -144,7 +144,7 @@ test(`@mutate @w ${rowId('W10')} 2.4 GHz radio: channel 6 / 40 MHz / 20 dBm on a
   // Restore: AX, width, driver-default power.
   await selectStarting(page, /^Mode/, 'AX');
   await selectStarting(page, /^Width/, orig.htmode.replace(/^\D+/, ''));
-  await selectStarting(page, /^Transmit power/, orig.txpower ? `${orig.txpower} dBm` : 'Driver default');
+  await selectStarting(page, /^Transmit power/, orig.txpower ? `${orig.txpower} dBm` : 'Auto');
   await applyKeep(page);
   expect(uciGet(DUT, 'wireless.radio0.channel')).toBe(orig.channel);
   expect(uciGet(DUT, 'wireless.radio0.htmode')).toBe(orig.htmode);

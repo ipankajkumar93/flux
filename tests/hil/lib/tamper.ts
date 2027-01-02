@@ -14,8 +14,11 @@ export const force = (field: Locator, value: string): Promise<void> =>
 export async function pressAnyway(page: Page, button: Locator, says: RegExp): Promise<void> {
   await expect(button, 'the button is off').toBeDisabled();
   await button.evaluate((el) => {
-    (el as HTMLButtonElement).disabled = false;
-    (el as HTMLButtonElement).click();
+    const b = el as HTMLButtonElement;
+    b.disabled = false;
+    b.click();
+    // Restore disabled so a second pressAnyway() with the same error string still sees the real DOM state (PAR-03).
+    b.disabled = true;
   });
   await expect(page.locator('.toast').filter({ hasText: says }).first()).toBeVisible({ timeout: 30_000 });
 }

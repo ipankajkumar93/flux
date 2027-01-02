@@ -68,7 +68,7 @@ ${own ? '/etc/init.d/network reload; /etc/init.d/firewall reload >/dev/null 2>&1
   if (own)
     expect(
       await waitFor(
-        () => trySh(host, `ip -4 -br addr show br-hilmain | grep -c '${u.net}.${u.host ?? 1}/' ; true`) === '1',
+        () => trySh(host, `ip -4 -o addr show dev br-hilmain | grep -c '${u.net}.${u.host ?? 1}/' ; true`) === '1',
         30_000
       ),
       'its range is up'

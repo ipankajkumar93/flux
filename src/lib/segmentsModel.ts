@@ -407,6 +407,8 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
   else if (label.length > SEGMENT_NAME_MAX) errors.push(`Network name can be at most ${SEGMENT_NAME_MAX} characters.`);
   // eslint-disable-next-line no-control-regex -- intentional: rejects ASCII control characters in the name
   else if (/[\u0000-\u001f\u007f]/.test(label)) errors.push('Network name contains invalid characters.');
+  else if (!/[a-zA-Z0-9]/.test(label))
+    errors.push(tr('segmentsModel.nameNeedsAlnum', 'Network name must contain at least one letter or number.'));
   if (!/^[a-z0-9][a-z0-9_]{0,10}$/.test(seg.slug)) {
     errors.push('Internal network ID must be 1–11 lowercase letters, digits, or underscores.');
   }

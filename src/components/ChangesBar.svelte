@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
+  import { closing } from '../lib/uiMotion';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { stagedCount, externalUciConfigs, wizardSaving } from '../lib/stores';
   import { findExternalUciChanges } from '../lib/ubus';
@@ -113,7 +114,7 @@
 {/if}
 
 {#if reviewOpen}
-  <div class="overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget && !busy) reviewOpen = false; }}>
+  <div class="overlay" role="presentation" use:closing onclick={(e) => { if (e.target === e.currentTarget && !busy) reviewOpen = false; }}>
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chg-title" use:dialogFocus>
       <div class="chg-head">
         <span class="hcard-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-edit" /></svg></span>

@@ -160,7 +160,9 @@ test.describe('LOG-02', () => {
     await openRoute(page, 'config-health');
     const title = main(page).locator('b').filter({ hasText: 'Weak Wi-Fi password on "FluxHIL-Log"' });
     await expect(title.first()).toBeVisible({ timeout: 120_000 });
-    const head = main(page).locator('div.u-justify-space-between').filter({ has: title });
+    const head = main(page)
+      .locator('div.u-justify-space-between')
+      .filter({ has: page.locator('b').filter({ hasText: 'Weak Wi-Fi password on "FluxHIL-Log"' }) });
     await head.locator('xpath=..').getByRole('button', { name: 'Generate strong password' }).click();
     await head.getByRole('button').click();
     await expect(title).toHaveCount(0, { timeout: 240_000 });

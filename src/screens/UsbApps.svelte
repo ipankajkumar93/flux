@@ -6,6 +6,7 @@
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import Notice from '../components/Notice.svelte';
   import { loadUsb, setSmb, setDlna, ejectMount, shareablePath, type UsbState } from '../lib/usb';
   import { toast } from '../lib/toast';
   import { t } from '../lib/i18n';
@@ -119,6 +120,12 @@
       {#if !data.smb.installed}
         <p class="hint u-m-0">{tr('common.install', 'Install')} <span class="mono">{tr('usbApps.ksmbdServer', 'ksmbd-server')}</span> {tr('usbApps.or', '(or')} <span class="mono">{tr('usbApps.samba4', 'samba4')}</span>{tr('usbApps.toShareFilesWithWindows', ') to share files with Windows, macOS and phones.')}</p>
       {:else}
+        {#if data.smb.enabled && data.smb.path && !shareablePath(data.smb.path, data.mounts)}
+          <Notice class="u-mb-12" role="alert">
+            <b>{tr('usbApps.driveNotAttached', 'Drive not attached:')}</b>
+            {tr('usbApps.driveNotAttachedWhy', 'the shared folder is not mounted right now. Plug the drive back in or turn sharing off.')}
+          </Notice>
+        {/if}
         <div class="form-row"><div class="lbl">{tr('usbApps.shareOverTheNetwork', 'Share over the network')}<Help text={tr('usbApps.makesTheFolderBelowReachable', 'Makes the folder below reachable at \\\\\\\\router (SMB).')} /></div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={data.smb.enabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
         <div class="form-row"><div class="lbl">{tr('usbApps.folder', 'Folder')}<Help text={tr('usbApps.folderOnAnAttachedDrive', 'Folder on an attached drive. Defaults to the first mounted drive.')} /></div>
@@ -153,6 +160,12 @@
       {#if !data.dlna.installed}
         <p class="hint u-m-0">{tr('common.install', 'Install')} <span class="mono">{tr('usbApps.minidlna', 'minidlna')}</span> {tr('usbApps.toStreamMediaToTvs', 'to stream media to TVs and players.')}</p>
       {:else}
+        {#if data.dlna.enabled && data.dlna.path && !shareablePath(data.dlna.path, data.mounts)}
+          <Notice class="u-mb-12" role="alert">
+            <b>{tr('usbApps.driveNotAttached', 'Drive not attached:')}</b>
+            {tr('usbApps.mediaDriveNotAttachedWhy', 'the media folder is not mounted right now. Plug the drive back in or turn the media server off.')}
+          </Notice>
+        {/if}
         <div class="form-row"><div class="lbl">{tr('usbApps.streamMedia', 'Stream media')}</div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={data.dlna.enabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
         <div class="form-row"><div class="lbl">{tr('usbApps.mediaFolder', 'Media folder')}</div>

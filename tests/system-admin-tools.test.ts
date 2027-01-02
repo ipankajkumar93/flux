@@ -19,6 +19,7 @@ import { runChecks } from '../src/lib/doctorChecks';
 import { loadVnstat, loadPerDevice } from '../src/lib/history';
 import { wifiQrPayload, qrSvgData } from '../src/lib/qr';
 import { setSession, type UbusClient } from '../src/lib/ubus';
+import { formatRouterClock } from '../src/lib/adminView';
 
 test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedule, and uhttpd home/HTTPS', async () => {
   const router = createMockRouter({
@@ -504,6 +505,25 @@ test('doctor: RFC 1918 WAN is double NAT (not CGNAT); an access point is not fla
     assert.match(dn!.detail!, /bridge \/ IP-passthrough/);
   } finally { router.restore(); }
 
+  // Even when api.ipify.org is unreachable, an RFC 1918 WAN address with a gateway is double NAT (FWD-06).
+  const noIpify = createMockRouter({
+    files: { '/proc/net/arp': '' },
+    fetchRoutes: [{ match: (u) => u.includes('api.ipify.org'), respond: () => Promise.reject(new Error('offline')) }],
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [{ interface: 'wwan', up: true, proto: 'dhcp', 'ipv4-address': [{ address: '192.168.0.149', mask: 24 }], 'dns-server': ['192.168.0.12'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.0.1' }] }]
+      }),
+      'network.wireless.status': () => ({}),
+      'log.read': () => ({ log: [] })
+    }
+  });
+  try {
+    const f = await runChecks({ allowPublicIpLookup: true });
+    const dn = f.find((x) => x.id === 'double-nat');
+    assert.equal(dn?.severity, 'warn');
+    assert.match(dn!.title, /behind another router \(double NAT\)/i);
+  } finally { noIpify.restore(); }
+
   // Adopted AP: default route via the LAN; no WAN warnings.
   router = mk({ interface: 'lan', up: true, proto: 'static', 'ipv4-address': [{ address: '192.168.1.2', mask: 24 }], 'dns-server': ['192.168.1.1'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }] });
   try {
@@ -618,4 +638,16 @@ test('HW-80: the Doctor says when names do not resolve, and tells dead DNS from 
   assert.match(line[0]!.title, /internet does not answer/);
   assert.deepEqual(brief(await run({ lookup: 1, iface: 'lan' })), ['wan ok', 'dns crit local-network'], 'access point');
   assert.deepEqual(brief(await run({ lookup: 'denied' })), ['wan ok'], 'not able to test is not a fault');
+});
+
+test('ADM-06: formatRouterClock uses the router timezone instead of browser local time', () => {
+  const sample = new Date(Date.UTC(2027, 0, 15, 12, 0, 0));
+  const ist = formatRouterClock(sample, 'Asia/Kolkata');
+  const syd = formatRouterClock(sample, 'Australia/Sydney');
+  const utc = formatRouterClock(sample, 'UTC');
+  const fallback = formatRouterClock(sample, 'Not/A_Real_Zone');
+  assert.match(ist.time, /17:30|5:30/);
+  assert.match(syd.time, /23:00|11:00/);
+  assert.match(utc.time, /12:00/);
+  assert.equal(fallback.time, utc.time);
 });

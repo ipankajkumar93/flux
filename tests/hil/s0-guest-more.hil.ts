@@ -229,7 +229,7 @@ test(`@mutate @gmore ${rowId('GUEST-02')} Guest range: Flux picks a free one; a 
   await keepChanges(page, 120_000);
   const moved = uciGet(DUT, 'network.guest.ipaddr');
   expect(others, 'moved to a free range').not.toContain(net24(moved));
-  expect(await waitFor(() => sh(DUT, 'ip -4 -br addr show br-guest').includes(moved), 30_000), 'live').toBe(true);
+  expect(await waitFor(() => sh(DUT, 'ip -4 -o addr show dev br-guest').includes(moved), 30_000), 'live').toBe(true);
   await expect(main(page).locator('.notice', { hasText: 'Subnet conflict' })).toHaveCount(0);
   expect(trySh(DUT, 'ping -c1 -W3 1.1.1.1 >/dev/null && echo ok'), 'the uplink is not touched').toBe('ok');
   proof('GUEST-02', 'the uplink uses the same range: named, and moved in one click');

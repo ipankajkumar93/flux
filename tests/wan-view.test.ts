@@ -116,3 +116,54 @@ test('WAN form: Wi-Fi uplink note uses the shared notice', () => {
   const form = readUi('src/components/wan/WanForm.svelte');
   assert.match(form, /\{#if cfg\.wifiUplink\}\s*<Notice role="note"/);
 });
+
+test('HW-176 / F-10: pppoeFailureReason reports refused credentials from pppd logs and clears after success', async () => {
+  const view = (await import('../src/lib/wanView')) as typeof import('../src/lib/wanView') & {
+    pppoeFailureReason?: (entries: { msg: string }[]) => string;
+  };
+  assert.equal(typeof view.pppoeFailureReason, 'function');
+  const fn = view.pppoeFailureReason!;
+  assert.equal(fn([]), '');
+  assert.equal(fn([{ msg: 'daemon.err dnsmasq: unrelated error' }]), '');
+  assert.match(
+    fn([
+      { msg: 'daemon.notice pppd[123]: CHAP authentication failed: bad credentials' },
+      { msg: 'daemon.info hostapd: unrelated' }
+    ]),
+    /refused.*username or password/i
+  );
+  assert.equal(
+    fn([
+      { msg: 'daemon.err pppd[123]: PAP authentication failed' },
+      { msg: 'daemon.notice pppd[123]: remote IP address 203.0.113.1' }
+    ]),
+    '',
+    'later successful PPP connection clears older auth failure'
+  );
+});
+
+test('HW-179 WAN-08: mtuWarning warns below 1280 bytes that IPv6 stops (and WanForm/Modal surface it)', async () => {
+  const view = (await import('../src/lib/wanView')) as typeof import('../src/lib/wanView') & {
+    mtuWarning?: (mtu: string) => string;
+  };
+  assert.equal(typeof view.mtuWarning, 'function');
+  const fn = view.mtuWarning!;
+  assert.equal(fn(''), '');
+  assert.equal(fn('1500'), '');
+  assert.equal(fn('1280'), '');
+  assert.equal(fn('575'), '', 'out-of-range handled by wanProblem');
+  assert.match(fn('1200'), /1200[\s\S]*IPv6/i);
+  assert.match(fn('576'), /576[\s\S]*1280[\s\S]*IPv6/i);
+  const form = readUi('src/components/wan/WanForm.svelte');
+  assert.match(form, /mtuWarning\(/);
+  const screen = readUi('src/screens/Wan.svelte');
+  assert.match(screen, /mtuWarning\(/);
+});
+
+test('HW-182 WAN-10: Wan.svelte polls getWanLive using POLL_MS.wanStatus while open without overwriting unsaved edits', () => {
+  const screen = readUi('src/screens/Wan.svelte');
+  assert.match(screen, /setInterval\(/);
+  assert.match(screen, /POLL_MS\.wanStatus/);
+  assert.match(screen, /document\.hidden/);
+  assert.match(screen, /clearInterval\(/);
+});

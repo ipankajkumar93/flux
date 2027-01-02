@@ -414,7 +414,7 @@ test('@mutate @fwdnew FWD-08 Edit, off and on, one protocol, one allowed address
 
   await page.reload();
   await openRoute(page, 'port-forwarding');
-  await forwardRow(page, 'hil-edit').getByRole('button', { name: 'Edit' }).click();
+  await forwardRow(page, 'hil-edit').getByRole('button', { name: 'Edit', exact: true }).click();
   const box = (n: string) => main(page).getByRole('textbox', { name: n, exact: true });
   await expect(box('External port')).toHaveValue('18190');
   await expect(box('Internal port')).toHaveValue('18191');
@@ -512,14 +512,12 @@ test('@mutate @fwdnew DMZ-03 A DMZ device that is off or has a changing address'
   const text = await main(page).innerText();
   await dmzOff(page);
   dev = await joinLan('02:00:5e:44:55:6a');
-  await setDmz(page, dev.ip);
-  await page.waitForTimeout(3000);
-  const lease = `${await said(page)} ${await main(page).innerText()}`;
-  if (await confirmPending(page))
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: /^Revert/ })
-      .click();
+  // Dmz.svelte displays the dynamic-address notice and "Set fixed address" button once DMZ is confirmed active (DMZ-03).
+  await dmzOn(page, dev.ip);
+  await page.reload();
+  await openRoute(page, 'dmz');
+  await expect(main(page)).toContainText('DMZ Active', { timeout: 40_000 });
+  const lease = await main(page).innerText();
   const problems: string[] = [];
   if (/(off|offline|not (there|connected|online)).{0,160}(another|other) device/i.test(text))
     proof('DMZ-03', 'a device that is off: a warning that another one may get the address');
@@ -531,6 +529,7 @@ test('@mutate @fwdnew DMZ-03 A DMZ device that is off or has a changing address'
   if ((await offer.count()) > 0 && /(fixed|reserve)/i.test(lease))
     proof('DMZ-03', 'a device with a changing address: a fixed one is offered');
   else problems.push('no fixed address is offered');
+  await dmzOff(page);
   expect(await waitFor(() => asBefore().length === 0, 200_000, 4000), 'taken back').toBe(true);
   expect(problems).toEqual([]);
 });

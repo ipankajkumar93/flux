@@ -2,7 +2,7 @@
 // Flux alert sender (U-TD6a): ntfy + Telegram only (email/MQTT skipped per user decision).
 // Usage: notify <wan_down|wan_up|new_device|mesh_offline|mesh_online|test> <message>
 // A channel with flux.alerts.ntfy_enabled / tg_enabled '0' is skipped, for tests too (missing = on).
-// Prints {"ntfy":"ok|failed|off","telegram":"ok|failed|off"}; exit 0 when at least one channel sent.
+// Prints {"ntfy":"ok|failed|off","telegram":"ok|failed|off","ntfy_status":<int>,"telegram_status":<int>}; exit 0 when at least one channel sent.
 //
 // Secrets (ntfy token, Telegram bot token) are read from /etc/flux/alerts.secret (0600) and sent with
 // the ucode uclient module, inside this process: they never appear on a command line (`ps`), in a
@@ -111,7 +111,9 @@ if (length(u) && length(topic) && uciGet('ntfy_enabled') != '0') {
 	if ((secure || plainOk) && match(topic, /^[a-zA-Z0-9_-]{1,64}$/)) {
 		let h = { 'Content-Type': 'text/plain; charset=utf-8', Title: 'Flux router' };
 		if (length(tok)) h.Authorization = 'Bearer ' + replace(tok, /[\r\n]/g, '');
-		res.ntfy = okStatus(post(u + '/' + topic, h, msg)) ? 'ok' : 'failed';
+		let code = post(u + '/' + topic, h, msg);
+		if (type(code) == 'int') res.ntfy_status = code;
+		res.ntfy = okStatus(code) ? 'ok' : 'failed';
 	} else {
 		res.ntfy = 'failed';
 	}
@@ -121,7 +123,9 @@ let tgTok = '' + (secret.tg_token ?? ''), chat = '' + (secret.tg_chat_id ?? '');
 if (length(tgTok) && length(chat) && uciGet('tg_enabled') != '0') {
 	if (match(tgTok, /^[0-9]+:[a-zA-Z0-9_-]{20,}$/) && match(chat, /^-?[0-9]{1,20}$/)) {
 		let body = sprintf('%J', { chat_id: chat, text: msg });
-		res.telegram = okStatus(post(TG_API + '/bot' + tgTok + '/sendMessage', { 'Content-Type': 'application/json' }, body)) ? 'ok' : 'failed';
+		let code = post(TG_API + '/bot' + tgTok + '/sendMessage', { 'Content-Type': 'application/json' }, body);
+		if (type(code) == 'int') res.telegram_status = code;
+		res.telegram = okStatus(code) ? 'ok' : 'failed';
 	} else {
 		res.telegram = 'failed';
 	}

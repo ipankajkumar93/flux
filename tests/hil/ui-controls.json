@@ -20,6 +20,12 @@
    "monitored",
    "standalone"
   ],
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
   "button:Change password": [
    "gateway",
    "adopted",
@@ -33,7 +39,10 @@
    "standalone"
   ],
   "button:Hide password": [
-   "gateway"
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
   ],
   "button:Network device for Status LED": [
    "gateway",
@@ -54,12 +63,6 @@
    "standalone"
   ],
   "button:Reboot router": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "button:Reboot router now?": [
    "gateway",
    "adopted",
    "monitored",
@@ -223,6 +226,12 @@
   ]
  },
  "Alerts": {
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
   "button:Help": [
    "gateway",
    "adopted",
@@ -242,12 +251,6 @@
    "standalone"
   ],
   "button:Remove": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "button:Remove ntfy?": [
    "gateway",
    "adopted",
    "monitored",
@@ -402,6 +405,9 @@
   "button:Firewall": [
    "gateway"
   ],
+  "button:Gateway password": [
+   "gateway"
+  ],
   "button:Help": [
    "gateway"
   ],
@@ -481,9 +487,6 @@
   "button:Remove Beacon": [
    "gateway"
   ],
-  "button:Remove …?": [
-   "gateway"
-  ],
   "button:Revert": [
    "gateway"
   ],
@@ -500,9 +503,6 @@
    "monitored"
   ],
   "button:Sign in": [
-   "gateway"
-  ],
-  "button:Sign in to access points": [
    "gateway"
   ],
   "button:Sign in to all": [
@@ -545,15 +545,13 @@
    "gateway"
   ],
   "checkbox:Also reset to pre-Adopt backup settings (overwrites current Wi-Fi, firewall & DH": [
-   "gateway"
+   "gateway",
+   "adopted"
   ],
   "checkbox:Enable 5 GHz radio": [
    "gateway"
   ],
   "checkbox:Erase this network’s passwords from the router": [
-   "adopted"
-  ],
-  "checkbox:Leave the network?": [
    "adopted",
    "monitored"
   ],
@@ -641,6 +639,12 @@
   ]
  },
  "Change History": {
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
   "button:Hide diff": [
    "gateway",
    "adopted",
@@ -654,12 +658,6 @@
    "standalone"
   ],
   "button:Stage undo": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "button:Stage undo for this change?": [
    "gateway",
    "adopted",
    "monitored",
@@ -691,6 +689,9 @@
   "button:Cancel": [
    "gateway"
   ],
+  "button:Gateway password": [
+   "gateway"
+  ],
   "button:Help": [
    "gateway",
    "adopted",
@@ -698,10 +699,7 @@
    "standalone"
   ],
   "button:Keep changes": [
-   "gateway"
-  ],
-  "button:Keep these changes?": [
-   "gateway"
+   "standalone"
   ],
   "button:Off": [
    "gateway",
@@ -721,10 +719,10 @@
    "monitored",
    "standalone"
   ],
-  "button:Sign in": [
-   "gateway"
+  "button:Revert now": [
+   "standalone"
   ],
-  "button:Sign in to access points": [
+  "button:Sign in": [
    "gateway"
   ],
   "button:Sign in to all": [
@@ -765,14 +763,12 @@
   "button:Another password": [
    "gateway"
   ],
-  "button:Apply 1 fix?": [
-   "adopted"
-  ],
   "button:Apply fixes": [
    "adopted"
   ],
   "button:Cancel": [
-   "gateway"
+   "gateway",
+   "adopted"
   ],
   "button:Clear": [
    "adopted"
@@ -786,6 +782,9 @@
   ],
   "button:Fix Selected": [
    "adopted"
+  ],
+  "button:Gateway password": [
+   "gateway"
   ],
   "button:Manage": [
    "adopted",
@@ -806,9 +805,6 @@
    "gateway"
   ],
   "button:Sign in and fix": [
-   "gateway"
-  ],
-  "button:Sign in to access points": [
    "gateway"
   ],
   "button:Sign in to all": [
@@ -942,7 +938,10 @@
   "button:Keep changes": [
    "gateway"
   ],
-  "button:Keep these changes?": [
+  "button:Revert now": [
+   "gateway"
+  ],
+  "button:Set fixed address": [
    "gateway"
   ],
   "button:Turn off DMZ": [
@@ -998,10 +997,13 @@
    "monitored",
    "standalone"
   ],
-  "button:Device details": [
+  "button:Close drawer": [
    "gateway"
   ],
   "button:Fr": [
+   "gateway"
+  ],
+  "button:Gateway password": [
    "gateway"
   ],
   "button:Help": [
@@ -1094,9 +1096,6 @@
   "button:Sign in": [
    "gateway"
   ],
-  "button:Sign in to access points": [
-   "gateway"
-  ],
   "button:Sign in to all": [
    "gateway"
   ],
@@ -1142,11 +1141,6 @@
   "checkbox:Enable parental schedule": [
    "gateway"
   ],
-  "field:Add static device": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
   "field:Device name": [
    "gateway",
    "adopted",
@@ -1165,6 +1159,11 @@
    "standalone"
   ],
   "field:MAC address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Name": [
    "gateway",
    "monitored",
    "standalone"
@@ -1427,11 +1426,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Keep these changes?": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
   "button:Move down": [
    "gateway"
   ],
@@ -1443,12 +1437,12 @@
    "monitored",
    "standalone"
   ],
-  "button:Remove this forwarding?": [
+  "button:Remove with rollback timer": [
    "gateway",
    "monitored",
    "standalone"
   ],
-  "button:Remove with rollback timer": [
+  "button:Revert now": [
    "gateway",
    "monitored",
    "standalone"
@@ -1619,12 +1613,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Delete snapshot?": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "button:Download": [
    "gateway",
    "adopted",
@@ -1688,12 +1676,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Stage snapshot restore?": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "button:Take snapshot": [
    "gateway",
    "adopted",
@@ -1730,19 +1712,13 @@
    "monitored",
    "standalone"
   ],
-  "field:Download snapshot": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "field:Extra files and folders to keep": [
    "gateway",
    "adopted",
    "monitored",
    "standalone"
   ],
-  "field:Factory Reset Router?": [
+  "field:Passphrase": [
    "gateway",
    "adopted",
    "monitored",
@@ -1768,6 +1744,9 @@
   ]
  },
  "Guest Wi-Fi": {
+  "button:Cancel": [
+   "adopted"
+  ],
   "button:Create guest network": [
    "gateway",
    "monitored",
@@ -1776,17 +1755,14 @@
   "button:Done": [
    "adopted"
   ],
-  "button:Join Wi-Fi via QR Code": [
-   "adopted"
-  ],
   "button:Keep changes": [
-   "gateway"
-  ],
-  "button:Keep these changes?": [
    "gateway"
   ],
   "button:Refresh": [
    "adopted"
+  ],
+  "button:Revert now": [
+   "gateway"
   ],
   "button:Share QR": [
    "adopted"
@@ -1831,6 +1807,9 @@
   ]
  },
  "IoT Wi-Fi": {
+  "button:Cancel": [
+   "adopted"
+  ],
   "button:Create IoT Wi-Fi": [
    "gateway",
    "monitored",
@@ -1844,17 +1823,14 @@
    "monitored",
    "standalone"
   ],
-  "button:Join Wi-Fi via QR Code": [
-   "adopted"
-  ],
   "button:Keep changes": [
-   "gateway"
-  ],
-  "button:Keep these changes?": [
    "gateway"
   ],
   "button:Refresh": [
    "adopted"
+  ],
+  "button:Revert now": [
+   "gateway"
   ],
   "button:Share QR": [
    "adopted"
@@ -1886,13 +1862,22 @@
    "standalone"
   ],
   "button:Add LED rule": [
-   "adopted"
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
   ],
   "button:Cancel": [
-   "adopted"
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
   ],
   "button:Close form": [
-   "adopted"
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
   ],
   "button:Delete": [
    "gateway",
@@ -1919,12 +1904,6 @@
    "standalone"
   ],
   "button:Remove": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "button:Remove LED rule?": [
    "gateway",
    "adopted",
    "monitored",
@@ -2331,6 +2310,7 @@
   ],
   "button:Cancel": [
    "gateway",
+   "adopted",
    "monitored",
    "standalone"
   ],
@@ -2354,11 +2334,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Delete Wi-Fi network?": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
   "button:Done": [
    "gateway",
    "adopted",
@@ -2372,12 +2347,6 @@
    "standalone"
   ],
   "button:Hide password": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "button:Join Wi-Fi via QR Code": [
    "gateway",
    "adopted",
    "monitored",
@@ -2468,11 +2437,6 @@
    "standalone"
   ],
   "checkbox:Isolate devices from each other": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
-  "field:Add another Wi-Fi network (SSID)": [
    "gateway",
    "monitored",
    "standalone"
@@ -2639,6 +2603,9 @@
    "monitored",
    "standalone"
   ],
+  "button:Gateway password": [
+   "gateway"
+  ],
   "button:Help": [
    "gateway"
   ],
@@ -2651,9 +2618,6 @@
   ],
   "button:Leave network": [
    "adopted"
-  ],
-  "button:Leave the mesh?": [
-   "gateway"
   ],
   "button:Open Beacons ›": [
    "monitored"
@@ -2671,20 +2635,17 @@
   "button:Sign in": [
    "gateway"
   ],
-  "button:Sign in to access points": [
-   "gateway"
-  ],
   "button:Sign in to all": [
    "gateway"
+  ],
+  "checkbox:Also reset to pre-Adopt backup settings (overwrites current Wi-Fi, firewall & DH": [
+   "adopted"
   ],
   "checkbox:Band Steering": [
    "gateway",
    "adopted",
    "monitored",
    "standalone"
-  ],
-  "checkbox:Leave the network?": [
-   "adopted"
   ],
   "checkbox:Roaming assistant": [
    "gateway",
@@ -2731,6 +2692,11 @@
    "monitored",
    "standalone"
   ],
+  "button:Close": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
   "button:Create & apply": [
    "gateway"
   ],
@@ -2751,11 +2717,6 @@
    "gateway"
   ],
   "button:Enable VLAN Mode": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
-  "button:Enable VLAN Mode on br-lan": [
    "gateway",
    "monitored",
    "standalone"
@@ -2791,20 +2752,12 @@
   "button:Keep changes": [
    "gateway"
   ],
-  "button:Keep these changes?": [
-   "gateway"
-  ],
   "button:Kids Safe internet access isolated from work computers and router admin.": [
    "gateway",
    "monitored",
    "standalone"
   ],
   "button:Kids Wi-Fi Only Safe internet · isolated": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
-  "button:New Network Segment": [
    "gateway",
    "monitored",
    "standalone"
@@ -2817,12 +2770,20 @@
   "button:Remove": [
    "gateway"
   ],
+  "button:Revert now": [
+   "gateway"
+  ],
   "button:Servers Homelab / NAS network with controlled access from main LAN.": [
    "gateway",
    "monitored",
    "standalone"
   ],
   "button:Servers Wi-Fi Only Homelab · NAS access": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show Technical Details (5 planned changes)": [
    "gateway",
    "monitored",
    "standalone"
@@ -3034,12 +2995,6 @@
   "button:Next router": [
    "gateway"
   ],
-  "button:Notifications": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "button:Open Software Updates ›": [
    "monitored",
    "standalone"
@@ -3048,6 +3003,12 @@
    "gateway"
   ],
   "button:Refresh topology": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Scan": [
    "gateway",
    "adopted",
    "monitored",
@@ -3084,7 +3045,7 @@
   "button:…Out of sync Adopted AP Wi-Fi profile is out of sync": [
    "gateway"
   ],
-  "field:Search Flux": [
+  "field:?unnamed(Search pages, tabs and cards…)": [
    "gateway",
    "adopted",
    "monitored",
@@ -3129,10 +3090,16 @@
    "monitored",
    "standalone"
   ],
+  "button:Edit": [
+   "gateway"
+  ],
   "button:Fri": [
    "gateway",
    "monitored",
    "standalone"
+  ],
+  "button:Gateway password": [
+   "gateway"
   ],
   "button:Help": [
    "gateway",
@@ -3143,6 +3110,12 @@
    "gateway",
    "monitored",
    "standalone"
+  ],
+  "button:Pause": [
+   "gateway"
+  ],
+  "button:Pause 1h": [
+   "gateway"
   ],
   "button:Pause Internet": [
    "gateway",
@@ -3192,9 +3165,6 @@
   "button:Sign in": [
    "gateway"
   ],
-  "button:Sign in to access points": [
-   "gateway"
-  ],
   "button:Sign in to all": [
    "gateway"
   ],
@@ -3218,10 +3188,16 @@
    "monitored",
    "standalone"
   ],
+  "button:Until 7am": [
+   "gateway"
+  ],
   "button:Wed": [
    "gateway",
    "monitored",
    "standalone"
+  ],
+  "checkbox:Bedtime": [
+   "gateway"
   ],
   "checkbox:Enable bandwidth limit": [
    "gateway",
@@ -3255,6 +3231,18 @@
   ],
   "link:Open the Gateway (…)": [
    "adopted"
+  ],
+  "select:Bedtime from: hour": [
+   "gateway"
+  ],
+  "select:Bedtime from: minute": [
+   "gateway"
+  ],
+  "select:Bedtime until: hour": [
+   "gateway"
+  ],
+  "select:Bedtime until: minute": [
+   "gateway"
   ],
   "select:Blocked from: hour": [
    "gateway",
@@ -3315,9 +3303,6 @@
   "button:Keep changes": [
    "gateway"
   ],
-  "button:Keep these changes?": [
-   "gateway"
-  ],
   "button:Minecraft": [
    "gateway",
    "monitored",
@@ -3338,13 +3323,16 @@
    "monitored",
    "standalone"
   ],
-  "button:Review new port forward": [
+  "button:Revert now": [
    "gateway"
   ],
   "button:SSH": [
    "gateway",
    "monitored",
    "standalone"
+  ],
+  "button:Set fixed address": [
+   "gateway"
   ],
   "button:Web (HTTPS)": [
    "gateway",
@@ -3398,26 +3386,32 @@
  },
  "Protection & Adblock": {
   "button:Refresh lists": [
+   "gateway",
    "monitored",
    "standalone"
   ],
   "button:Save domain lists": [
+   "gateway",
    "monitored",
    "standalone"
   ],
   "checkbox:Block ads & trackers": [
+   "gateway",
    "monitored",
    "standalone"
   ],
   "checkbox:Block dangerous sites": [
+   "gateway",
    "monitored",
    "standalone"
   ],
   "field:Always allow domains": [
+   "gateway",
    "monitored",
    "standalone"
   ],
   "field:Always block domains": [
+   "gateway",
    "monitored",
    "standalone"
   ],
@@ -3425,6 +3419,7 @@
    "adopted"
   ],
   "link:Open ›": [
+   "gateway",
    "monitored",
    "standalone"
   ]
@@ -3486,13 +3481,13 @@
    "monitored",
    "standalone"
   ],
-  "button:Disable": [
+  "button:Cancel": [
    "gateway",
    "adopted",
    "monitored",
    "standalone"
   ],
-  "button:Disable dnsmasq?": [
+  "button:Disable": [
    "gateway",
    "adopted",
    "monitored",
@@ -3519,12 +3514,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Restart dnsmasq?": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "button:Scheduled Tasks": [
    "gateway",
    "adopted",
@@ -3544,12 +3533,6 @@
    "standalone"
   ],
   "button:Stop": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "button:Stop dnsmasq?": [
    "gateway",
    "adopted",
    "monitored",
@@ -3708,7 +3691,10 @@
    "gateway"
   ],
   "button:Cancel": [
-   "gateway"
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
   ],
   "button:Check OpenWrt releases": [
    "gateway",
@@ -3724,11 +3710,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Check and update Flux?": [
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "button:Check for updates": [
    "gateway",
    "adopted",
@@ -3740,6 +3721,9 @@
    "adopted",
    "monitored",
    "standalone"
+  ],
+  "button:Gateway password": [
+   "gateway"
   ],
   "button:Help": [
    "gateway",
@@ -3843,12 +3827,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Remove package?": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "button:Search feed": [
    "gateway",
    "adopted",
@@ -3859,9 +3837,6 @@
    "gateway"
   ],
   "button:Sign in and continue": [
-   "gateway"
-  ],
-  "button:Sign in to access points": [
    "gateway"
   ],
   "button:Sign in to all": [
@@ -3880,9 +3855,6 @@
    "standalone"
   ],
   "button:Update All Selected": [
-   "gateway"
-  ],
-  "button:Update Flux on …?": [
    "gateway"
   ],
   "button:Update Gateway only": [
@@ -3916,6 +3888,12 @@
   ]
  },
  "Speed & Uptime": {
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
   "button:Check connectivity": [
    "gateway",
    "adopted",
@@ -3929,12 +3907,6 @@
    "standalone"
   ],
   "button:Clear history": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "button:Clear speed test history?": [
    "gateway",
    "adopted",
    "monitored",
@@ -3988,7 +3960,7 @@
    "monitored",
    "standalone"
   ],
-  "select:Engine Auto (Cloudflare HTTPS · Recommended) Built-in HTTPS (Cloudflare) speedte": [
+  "select:Engine": [
    "gateway",
    "adopted",
    "monitored",
@@ -4201,6 +4173,7 @@
   ],
   "button:Cancel": [
    "gateway",
+   "adopted",
    "monitored",
    "standalone"
   ],
@@ -4219,6 +4192,9 @@
    "monitored",
    "standalone"
   ],
+  "button:Gateway password": [
+   "gateway"
+  ],
   "button:Mon": [
    "gateway",
    "monitored",
@@ -4236,12 +4212,6 @@
    "monitored",
    "standalone"
   ],
-  "button:Remove Wi-Fi schedule?": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "button:Sat": [
    "gateway",
    "monitored",
@@ -4253,9 +4223,6 @@
    "standalone"
   ],
   "button:Sign in": [
-   "gateway"
-  ],
-  "button:Sign in to access points": [
    "gateway"
   ],
   "button:Sign in to all": [
@@ -4361,7 +4328,9 @@
    "standalone"
   ],
   "button:Cancel": [
-   "gateway"
+   "gateway",
+   "monitored",
+   "standalone"
   ],
   "button:Client · connect out": [
    "gateway",
@@ -4402,11 +4371,6 @@
    "standalone"
   ],
   "button:Turn on policy routing": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
-  "button:Turn on policy routing?": [
    "gateway",
    "monitored",
    "standalone"

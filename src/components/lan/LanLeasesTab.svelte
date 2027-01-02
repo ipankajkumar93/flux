@@ -42,16 +42,11 @@
 
 <div class="panel">
   <div class="panel-h">
-    <h2>{tr('lanLeasesTab.activeDhcpLeases', 'Active DHCP Leases')}</h2>
     <div class="u-flex u-items-center u-gap-10 u-flex-wrap">
+      <h2>{tr('lanLeasesTab.activeDhcpLeases', 'Active DHCP Leases')}</h2>
       <span class="statechip st-ok"><PrivateNumbers text={tr('lanLeasesTab.active', '{count} active', { count: leases.length })} /></span>
-      {#if place === 'gateway'}
-        <StaticOnGateway />
-      {:else}
-        <button class="btn sm" type="button" onclick={() => go('devices', 'static-ip')}>
-          {tr('lanLeasesTab.staticDevices', 'Static devices')}
-        </button>
-      {/if}
+    </div>
+    <div class="leases-head-actions u-ml-auto u-flex u-items-center u-gap-10 u-flex-wrap">
       {#if leases.length > 0}
         <input
           class="tsearch"
@@ -61,10 +56,17 @@
           aria-label={tr('lanLeasesTab.searchDhcpLeases', 'Search DHCP leases')}
         />
       {/if}
+      {#if place === 'gateway'}
+        <StaticOnGateway />
+      {:else}
+        <button class="btn sm primary leases-act-btn" type="button" onclick={() => go('devices', 'static-ip')}>
+          {tr('lanLeasesTab.staticDevices', 'Static devices')}
+        </button>
+      {/if}
     </div>
   </div>
   <div class="tbl-desktop u-ox-auto">
-    <table class="clients">
+    <table class="clients leases-tbl">
       <thead>
         <tr>
           <th>{tr('common.hostname', 'Hostname')}</th><th>{tr('common.ipAddress2', 'IP Address')}</th><th>MAC</th><th>{tr('lanLeasesTab.expires2', 'Expires')}</th><th>{tr('common.action', 'Action')}</th>
@@ -79,7 +81,7 @@
             <td class="mono hint">{leaseExpiresText(l.expiresSec)}</td>
             <td>
               {#if canMakeStatic}
-                <button class="btn sm" onclick={() => void makeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
+                <button class="btn sm good leases-act-btn" onclick={() => void makeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
               {/if}
             </td>
           </tr>
@@ -101,7 +103,7 @@
         </div>
         {#if canMakeStatic}
           <div class="mcard-actions">
-            <button class="btn sm" onclick={() => void makeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
+            <button class="btn sm good" onclick={() => void makeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
           </div>
         {/if}
       </div>
@@ -109,3 +111,24 @@
     {#if !filtered.length}<div class="mcard-empty">{emptyText}</div>{/if}
   </div>
 </div>
+
+<style>
+  /* Match .panel-h horizontal padding (20px) so Hostname and right-aligned Action column sit flush with header controls. */
+  .leases-tbl th:first-child,
+  .leases-tbl td:first-child {
+    padding-left: 20px;
+  }
+  .leases-tbl th:last-child,
+  .leases-tbl td:last-child {
+    padding-right: 20px;
+    text-align: right;
+    white-space: nowrap;
+    width: 1%;
+  }
+  .leases-act-btn {
+    min-width: 128px;
+  }
+  .leases-head-actions {
+    justify-content: flex-end;
+  }
+</style>

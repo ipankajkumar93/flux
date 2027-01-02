@@ -5,30 +5,59 @@
 // After J1 run S3-AP (leave, byte-exact restore); after J2 run M3 (Gateway Remove).
 import { test, expect } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { GW, AP, sh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs, NTP_BEFORE, ntpOf } from './lib/router';
+import {
+  GW,
+  AP,
+  sh,
+  uciGet,
+  uciChanges,
+  waitFor,
+  configSnapshot,
+  changedConfigs,
+  NTP_BEFORE,
+  ntpOf
+} from './lib/router';
 import { signIn, openRoute, pickTab, useGatewayPassword } from './lib/ui';
 import { PRE_ADOPT, packages, expectLeftAndRestored } from './lib/leave';
 import { uciFlat, diffFlat, printDiff } from './lib/diff';
-import { LAB_PW, clearPasswords, gatewayCodes, gatewayCodesWithPassword, joinOnAp, loginOk, setGatewayPassword } from './lib/join';
+import {
+  LAB_PW,
+  clearPasswords,
+  gatewayCodes,
+  gatewayCodesWithPassword,
+  joinOnAp,
+  loginOk,
+  setGatewayPassword
+} from './lib/join';
+import { proofAs } from './lib/proofAs';
 
 test.describe.configure({ mode: 'serial' });
 
-test('@mutate @j J0 Join code with a wrong secret: refused with a reason, R2 unchanged', async ({ page }) => {
+test('@mutate @j @j0 J0 Join code with a wrong secret: refused with a reason, R2 unchanged', async ({ page }) => {
   test.setTimeout(240_000);
   expect(uciGet(AP, 'flux.mesh.role')).toBe('standalone');
   const before = configSnapshot(AP);
   const { code, key } = await gatewayCodes(page);
   // Well-formed but wrong, so the router itself has to refuse it.
   const ap = await joinOnAp(page, code, key.slice(0, -1) + (key.endsWith('A') ? 'B' : 'A'));
-  await expect(ap.locator('.toast, .main [role="alert"]').filter({ hasText: /Wrong one-time key/i }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(
+    ap
+      .locator('.toast, .main [role="alert"]')
+      .filter({ hasText: /Wrong one-time key/i })
+      .first()
+  ).toBeVisible({ timeout: 60_000 });
+  proofAs('J0', 'a wrong one-time key is refused with the reason', 'Gateway', 'Adopted AP');
   console.log('J0 messages:', (await ap.locator('.toast, .main [role="alert"]').allInnerTexts()).join(' | '));
   await expect(ap.getByRole('dialog')).toHaveCount(0);
   expect(changedConfigs(before, configSnapshot(AP)), 'nothing changed on R2').toEqual([]);
   expect(uciChanges(AP)).toBe('');
   expect(uciGet(AP, 'flux.mesh.role')).toBe('standalone');
+  proofAs('J0', "the router's settings are unchanged and nothing is staged", 'Gateway', 'Adopted AP');
 });
 
-test('@mutate @j J1 Join code + one-time key -> Adopt: R2 becomes an Adopted AP running the Gateway profile', async ({ page }) => {
+test('@mutate @j @j1 J1 Join code + one-time key -> Adopt: R2 becomes an Adopted AP running the Gateway profile', async ({
+  page
+}) => {
   test.setTimeout(480_000);
   expect(uciGet(AP, 'flux.mesh.role')).toBe('standalone');
   const gw0 = uciFlat(GW);
@@ -40,9 +69,16 @@ test('@mutate @j J1 Join code + one-time key -> Adopt: R2 becomes an Adopted AP 
   await dlg.getByRole('button', { name: 'Adopt', exact: true }).click();
   await expect(dlg).toContainText('Pre-Adopt', { timeout: 30_000 });
   await dlg.getByRole('button', { name: /^(Add to Mesh|Continue with existing)$/ }).click();
-  await expect(ap.locator('.toast').filter({ hasText: /adopt|joined|added/i }).first()).toBeVisible({ timeout: 180_000 });
+  await expect(
+    ap
+      .locator('.toast')
+      .filter({ hasText: /adopt|joined|added/i })
+      .first()
+  ).toBeVisible({ timeout: 180_000 });
   console.log('J1 toasts:', (await ap.locator('.toast').allInnerTexts()).join(' | '));
-  expect(await waitFor(() => uciGet(AP, 'flux.mesh.mode') === 'adopt' && uciChanges(AP) === '', 120_000, 3000)).toBe(true);
+  expect(await waitFor(() => uciGet(AP, 'flux.mesh.mode') === 'adopt' && uciChanges(AP) === '', 120_000, 3000)).toBe(
+    true
+  );
   await page.waitForTimeout(25_000);
   printDiff('R2 after join-code adopt', diffFlat(ap0, uciFlat(AP)));
   printDiff('R1 after join-code adopt', diffFlat(gw0, uciFlat(GW)));
@@ -58,16 +94,30 @@ test('@mutate @j J1 Join code + one-time key -> Adopt: R2 becomes an Adopted AP 
     expect(sh(AP, q), `${phy} hostapd security matches`).toBe(sh(GW, q));
   }
   for (const k of ['roam_trigger_snr', 'load_balancing_threshold']) {
-    expect(uciGet(AP, `usteer.@usteer[0].${k}`), `steering ${k} from the join code (HW-5)`).toBe(uciGet(GW, `usteer.@usteer[0].${k}`));
+    expect(uciGet(AP, `usteer.@usteer[0].${k}`), `steering ${k} from the join code (HW-5)`).toBe(
+      uciGet(GW, `usteer.@usteer[0].${k}`)
+    );
   }
+  proofAs(
+    'J1',
+    "joined as Adopted AP with the Gateway's names, security, roaming, steering and revision",
+    'Gateway',
+    'Adopted AP'
+  );
   expect(uciChanges(GW)).toBe('');
   // The Gateway lists it as an Adopted AP once it announces itself.
   await openRoute(page, 'beacons');
-  await expect(page.locator('.main').locator('tr, .node-card').filter({ hasText: AP }).first()).toContainText('Adopted AP', { timeout: 90_000 });
+  await expect(page.locator('.main').locator('tr, .node-card').filter({ hasText: AP }).first()).toContainText(
+    'Adopted AP',
+    { timeout: 90_000 }
+  );
+  proofAs('J1', 'the Gateway lists it as Adopted AP', 'Gateway', 'Adopted AP');
   await ap.close();
 });
 
-test('@mutate @j J2 Join code + one-time key -> Monitor: R2 joins as Monitored AP, its own config kept', async ({ page }) => {
+test('@mutate @j @j2 J2 Join code + one-time key -> Monitor: R2 joins as Monitored AP, its own config kept', async ({
+  page
+}) => {
   test.setTimeout(480_000);
   expect(uciGet(AP, 'flux.mesh.role')).toBe('standalone');
   const own = (ip: string) => uciFlat(ip, ['network', 'dhcp', 'firewall', 'wireless']);
@@ -81,7 +131,12 @@ test('@mutate @j J2 Join code + one-time key -> Monitor: R2 joins as Monitored A
   const pw = dlg.getByRole('checkbox', { name: /Sync router login password/ });
   if (await pw.isChecked().catch(() => false)) await pw.uncheck();
   await dlg.getByRole('button', { name: 'Monitor', exact: true }).click();
-  await expect(ap.locator('.toast').filter({ hasText: /monitor|added|joined/i }).first()).toBeVisible({ timeout: 180_000 });
+  await expect(
+    ap
+      .locator('.toast')
+      .filter({ hasText: /monitor|added|joined/i })
+      .first()
+  ).toBeVisible({ timeout: 180_000 });
   console.log('J2 toasts:', (await ap.locator('.toast').allInnerTexts()).join(' | '));
   expect(await waitFor(() => uciGet(AP, 'flux.mesh.mode') === 'monitor', 120_000, 3000)).toBe(true);
   expect(uciGet(AP, 'flux.mesh.role')).toBe('agent');
@@ -89,10 +144,16 @@ test('@mutate @j J2 Join code + one-time key -> Monitor: R2 joins as Monitored A
   printDiff('R2 own config after join-code monitor', d);
   expect(d.removed, 'nothing removed').toEqual([]);
   expect(d.changed, 'nothing overwritten (HW-8)').toEqual([]);
-  for (const a of d.added) expect(a, 'only a missing Wi-Fi country may be filled').toMatch(/^wireless\.[^.]+\.country=/);
+  for (const a of d.added)
+    expect(a, 'only a missing Wi-Fi country may be filled').toMatch(/^wireless\.[^.]+\.country=/);
+  proofAs('J2', 'joined as Monitored AP with its own settings kept', 'Monitored AP');
   expect(uciChanges(AP)).toBe('');
   await openRoute(page, 'beacons');
-  await expect(page.locator('.main').locator('tr, .node-card').filter({ hasText: AP }).first()).toContainText('Monitored AP', { timeout: 90_000 });
+  await expect(page.locator('.main').locator('tr, .node-card').filter({ hasText: AP }).first()).toContainText(
+    'Monitored AP',
+    { timeout: 90_000 }
+  );
+  proofAs('J2', 'the Gateway lists it as Monitored AP', 'Monitored AP');
   await ap.close();
 });
 
@@ -103,7 +164,9 @@ test.afterAll(() => {
   for (const ip of [GW, AP]) expect(loginOk(ip, ''), `${ip}: blank root login works again`).toBe(true);
 });
 
-test('@mutate @j J3 Join code with password ("Automatically") -> Adopt: the AP takes the Gateway password and is managed at once', async ({ page }) => {
+test('@mutate @j @j3 J3 Join code with password ("Automatically") -> Adopt: the AP takes the Gateway password and is managed at once', async ({
+  page
+}) => {
   test.setTimeout(900_000);
   expect(uciGet(AP, 'flux.mesh.role')).toBe('standalone');
   const want = packages(readFileSync(PRE_ADOPT, 'utf8'));
@@ -120,11 +183,19 @@ test('@mutate @j J3 Join code with password ("Automatically") -> Adopt: the AP t
     await expect(dlg).toContainText('Choose how this router should join', { timeout: 60_000 });
     await dlg.getByRole('button', { name: 'Adopt', exact: true }).click();
     await dlg.getByRole('button', { name: /^(Add to Mesh|Continue with existing)$/ }).click({ timeout: 30_000 });
-    await expect(ap.locator('.toast').filter({ hasText: /adopt|joined|added/i }).first()).toBeVisible({ timeout: 180_000 });
+    await expect(
+      ap
+        .locator('.toast')
+        .filter({ hasText: /adopt|joined|added/i })
+        .first()
+    ).toBeVisible({ timeout: 180_000 });
     console.log('J3 toasts:', (await ap.locator('.toast').allInnerTexts()).join(' | '));
-    expect(await waitFor(() => uciGet(AP, 'flux.mesh.mode') === 'adopt' && uciChanges(AP) === '', 120_000, 3000)).toBe(true);
+    expect(await waitFor(() => uciGet(AP, 'flux.mesh.mode') === 'adopt' && uciChanges(AP) === '', 120_000, 3000)).toBe(
+      true
+    );
     expect(await waitFor(() => loginOk(AP, LAB_PW), 60_000), 'R2 root password = the Gateway password').toBe(true);
     expect(loginOk(AP, ''), 'blank login refused on R2').toBe(false);
+    proofAs('J3', "the access point takes over the Gateway's password", 'Gateway', 'Adopted AP');
     await ap.close();
 
     // 4. The Gateway manages R2 with its own password, nothing typed: Manage -> "Use my Gateway
@@ -136,6 +207,7 @@ test('@mutate @j J3 Join code with password ("Automatically") -> Adopt: the AP t
     expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
     await expect(page.locator('.main')).not.toContainText(/Sign in failed|password differs/i, { timeout: 30_000 });
     await expect(pickTab(page, 'Overview')).toBeVisible({ timeout: 30_000 });
+    proofAs('J3', 'the Gateway manages it with one click, nothing typed', 'Gateway', 'Adopted AP');
 
     // 5. Leave from R2 (its new password) with the pre-Adopt reset: byte-exact back.
     const ap2 = await page.context().newPage();
@@ -146,9 +218,11 @@ test('@mutate @j J3 Join code with password ("Automatically") -> Adopt: the AP t
     await leave.getByRole('checkbox', { name: /pre-Adopt backup/ }).check({ force: true });
     await leave.getByRole('button', { name: 'Leave network' }).click();
     await expectLeftAndRestored(want);
+    proofAs('J3', 'leaving brings its settings back byte-exact', 'Gateway', 'Adopted AP');
     await ap2.close();
   } finally {
     clearPasswords();
   }
   for (const ip of [GW, AP]) expect(loginOk(ip, ''), `${ip}: password removed, blank login works`).toBe(true);
+  proofAs('J3', 'afterwards neither router has a password', 'Gateway', 'Adopted AP');
 });

@@ -132,6 +132,7 @@ test('@mutate @ovmore OV-05 OV-11 Clients of both bands under the right router; 
         await items.nth(i).click();
         const dlg = page.getByRole('dialog', { name: 'Device details' });
         await expect(dlg).toBeVisible();
+        await expect(dlg.locator('.skel')).toHaveCount(0, { timeout: 15_000 });
         seen.push((await dlg.innerText()).toLowerCase());
         await page.keyboard.press('Escape');
         await expect(dlg).toBeHidden();

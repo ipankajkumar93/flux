@@ -6,6 +6,7 @@ import { setHealthTiming } from '../../src/lib/healthProbes';
 import { setUplinkRangeTiming } from '../../src/lib/uplinkRange';
 import { setUplinkTiming } from '../../src/lib/uplinkRevive';
 import { RUN_HELPER, realCommand } from '../../src/lib/runHelper';
+import { SECRET_UCI_OPTIONS, hideSecrets, isSecretConfig, maskSecretChanges } from '../../src/lib/secretOptions';
 
 export interface RpcCall {
   object: string;
@@ -197,6 +198,60 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
             res = {};
             break;
           }
+          case 'flux.config.get': {
+            const cfg = String(params.config ?? '');
+            if (!isSecretConfig(cfg)) {
+              res = { ok: false, error: 'forbidden' };
+              break;
+            }
+            // Existing unit tests that override handlers['uci.get'] keep testing the same error paths.
+            if (handlers['uci.get']) {
+              res = handlers['uci.get'](params, { session, uci, calls });
+              break;
+            }
+            if (!(cfg in uci)) {
+              res = { ok: false, error: 'not_found' };
+              break;
+            }
+            const tbl = uci[cfg] ?? {};
+            const strip = (s: MockUciSection) => hideSecrets(cfg, s);
+            const sec = params.section ? String(params.section) : '';
+            const opt = params.option ? String(params.option) : '';
+            if (sec) {
+              if (!tbl[sec]) res = { ok: false, error: 'not_found' };
+              else if (opt) res = SECRET_UCI_OPTIONS[cfg]?.includes(opt) ? { ok: false, error: 'forbidden' } : { value: tbl[sec][opt] };
+              else res = { values: strip(tbl[sec]) };
+            } else {
+              res = { values: Object.fromEntries(Object.entries(tbl).map(([k, s]) => [k, strip(s)])) };
+            }
+            break;
+          }
+          case 'flux.config.changes': {
+            const cfg = params.config ? String(params.config) : '';
+            const out: Record<string, unknown[][]> = {};
+            for (const name of cfg ? [cfg] : Object.keys(SECRET_UCI_OPTIONS)) {
+              if (!isSecretConfig(name)) {
+                res = { ok: false, error: 'forbidden' };
+                break;
+              }
+              const ops = stagedChanges[name] ?? [];
+              if (ops.length) out[name] = maskSecretChanges(name, ops);
+            }
+            if (res === undefined) res = { changes: out };
+            break;
+          }
+          case 'flux.ddns.status': {
+            const services: Record<string, { state: string; lastIp: string; lastUpdate: string; error: string }> = {};
+            for (const [id, s] of Object.entries(uci.ddns ?? {})) {
+              if (s?.['.type'] !== 'service') continue;
+              const on = String(s.enabled ?? '0') === '1';
+              services[id] = on
+                ? { state: 'ok', lastIp: '203.0.113.10', lastUpdate: String(Math.floor(Date.now() / 1000) - 120), error: '' }
+                : { state: 'paused', lastIp: '', lastUpdate: '', error: '' };
+            }
+            res = { ok: true, services };
+            break;
+          }
           case 'uci.get': {
             const cfg = String(params.config ?? '');
             if (!(cfg in uci)) {
@@ -215,6 +270,11 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
             const cfg = String(params.config ?? '');
             const sec = String(params.section ?? '');
             const vals = (params.values ?? {}) as MockUciSection;
+            // Real rpcd (verified 25.12.7): `uci set` refuses an empty list with Invalid argument.
+            if (Object.values(vals).some((v) => Array.isArray(v) && !v.length)) {
+              res = ubusError(2);
+              break;
+            }
             const tbl = (uci[cfg] ??= {});
             tbl[sec] = { ...(tbl[sec] ?? {}), ...vals };
             for (const [k, v] of Object.entries(vals)) {

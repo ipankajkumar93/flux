@@ -16,11 +16,13 @@
     type ApNetState,
     type ShareId
   } from '../lib/netShare';
+  import { nodeBadge } from '../lib/fleet';
   import { nodeNameOf } from '../lib/nodeNames';
   import { MeshStatus, callChecked, getUciConfig } from '../lib/schemas';
   import { session } from '../lib/stores';
   import { toast } from '../lib/toast';
   import { syncSharedNets } from '../lib/wirelessRun';
+  import ApNodeIdentity from './ApNodeIdentity.svelte';
   import ApSignInNote from './ApSignInNote.svelte';
   import Help from './Help.svelte';
 
@@ -145,20 +147,40 @@
           <span class="track"></span><span class="knob"></span>
         </label>
       </div>
-      {#if shared && asked.length}
-        <ul class="share-list">
-          {#each asked as a (a.ip)}
-            {@const t = apNetText(states[a.ip] ?? 'checking')}
-            <li>
-              <span class="share-name">{$nodeNameOf(a.ip, a.name)}</span>
-              <span class="share-state">
-                <span class="statechip {t.tone}">{t.chip}</span>{#if t.why}<span class="hint">{t.why}</span>{/if}
-              </span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
     </div>
+    {#if shared && asked.length}
+      <div class="ap-tbl-wrap">
+        <table class="clients ap-tbl share-list">
+          <thead>
+            <tr>
+              <th>{tr('common.router', 'Router')}</th>
+              <th>{tr('common.mode', 'Mode')}</th>
+              <th>{tr('common.status', 'Status')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each asked as a (a.ip)}
+              {@const t = apNetText(states[a.ip] ?? 'checking')}
+              <tr>
+                <td><ApNodeIdentity name={$nodeNameOf(a.ip, a.name)} ip={a.ip} /></td>
+                <td>
+                  <span class={nodeBadge(a.kind)}>
+                    {a.kind === 'mon'
+                      ? tr('common.monitoredAp', 'Monitored AP')
+                      : tr('common.adoptedAp', 'Adopted AP')}
+                  </span>
+                </td>
+                <td>
+                  <span class="share-state">
+                    <span class="statechip {t.tone}">{t.chip}</span>{#if t.why}<span class="hint">{t.why}</span>{/if}
+                  </span>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
   </section>
   {#if shared}
     <div class="share-note u-mb-18 u-max-w-720">
@@ -181,32 +203,14 @@
     justify-content: space-between;
     gap: 16px;
   }
-  .share-list {
-    list-style: none;
-    margin: 14px 0 0;
-    padding: 12px 0 0;
-    border-top: 1px solid var(--line);
-    display: grid;
-    grid-template-columns: fit-content(45%) minmax(0, 1fr);
-    gap: 10px 16px;
-  }
-  .share-list li {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
-  }
-  .share-name {
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
   .share-state {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
+    align-items: center;
+    gap: 6px 10px;
+    min-width: 0;
   }
   .share-state .hint {
-    flex: 1 1 220px;
+    flex: 1 1 200px;
   }
 </style>

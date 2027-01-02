@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
+  import { closing } from '../lib/uiMotion';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import Notice from './Notice.svelte';
@@ -301,6 +302,7 @@
   <div
     class="drawer-back"
     role="presentation"
+    use:closing
     onclick={(e) => {
       if (e.target === e.currentTarget) close();
     }}

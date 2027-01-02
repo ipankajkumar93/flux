@@ -6,7 +6,7 @@
   import NotificationsPanel from './topbar/NotificationsPanel.svelte';
   import { openPasswordCard } from '../lib/jump';
   import { theme, toggleTheme, paletteOpen, session, rebootingState, go, pendingHealthTargetIp, route, routeTab, subPath } from '../lib/stores';
-  import { fleetAuditState, runFleetConfigAudit } from '../lib/audit';
+  import { fleetAuditState, startFleetAudit } from '../lib/auditStore';
   import { meshSyncState } from '../lib/meshSync';
   import { pendingUpdateSummary, refreshFleetUpdateChecks } from '../lib/update';
   import { guardNavigation } from '../lib/unsaved';
@@ -85,9 +85,9 @@
     }
   }
 
-  /** A password set in LuCI or over SSH ends the warnings too. */
+  /** A password set in LuCI or over SSH ends the warnings too; idle polls check only this router (HW-192). */
   function recheckPassword() {
-    if (!document.hidden && !$rebootingState.active && noPassword.length) void refreshRootPassword();
+    if (!document.hidden && !$rebootingState.active && $rootPasswordMissing) void refreshRootPassword(false);
   }
 
   function onDocKeydown(e: KeyboardEvent) {
@@ -127,7 +127,7 @@
     notifOpen = !notifOpen;
     if (notifOpen) void refreshRootPassword();
     if (notifOpen && !report && !$fleetAuditState.loading) {
-      void runFleetConfigAudit().catch(() => {});
+      void startFleetAudit();
     }
     if (notifOpen && !$session.readOnly) {
       void refreshFleetUpdateChecks({ forceRefresh: false }).catch(() => {});
