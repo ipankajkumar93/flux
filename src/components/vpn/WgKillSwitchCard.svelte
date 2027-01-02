@@ -7,6 +7,7 @@
   import { errorText } from '../../lib/errors';
   import Modal from '../Modal.svelte';
   import Help from '../Help.svelte';
+  import Loading from '../Loading.svelte';
   import {
     killSwitchAffectsEveryone,
     killSwitchInputErrors,
@@ -96,7 +97,7 @@
     </div>
     <div class="panel-b">
       {#if loading}
-        <div class="skel ks-skel"></div>
+        <Loading at="kill-switch" inline />
       {:else if loadError}
         <p class="hint" role="alert">
           {loadError} <button class="link-btn" type="button" onclick={load}>{tr('common.retry', 'Retry')}</button>
@@ -211,9 +212,6 @@
     margin-top: 16px;
     width: 100%;
     margin-inline: auto;
-  }
-  .ks-skel {
-    height: 96px;
   }
   .ks-note {
     margin: 8px 0 0;

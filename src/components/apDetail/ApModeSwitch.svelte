@@ -3,6 +3,7 @@
   // Beacon detail: switch between Adopted AP and Monitored AP (confirm dialog, Wired AP conversion with rollback).
   import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from '../../lib/defaults';
   import Modal from '../Modal.svelte';
+  import Loading from '../Loading.svelte';
   import { applyWiredAp, finalizeApServices, loadApState, savePreAdoptBackup, type ApState } from '../../lib/apMode';
   import { LEAVE_NETWORK } from '../../lib/leaveNetwork';
   import { configureBeaconTimeAndCountry } from '../../lib/timeSync';
@@ -209,7 +210,7 @@
     </label>
     <p class="hint u-m-0-0-12">{LEAVE_NETWORK.restoreHint}</p>
   {:else if modeLoading}
-    <div class="skel u-h-80 u-mb-10"></div>
+    <Loading at="mode-switch" inline />
   {:else if modeApState && modeApState.currentMode !== 'wired_ap'}
     <div class="u-grid u-gap-10 u-mb-12">
       <div class="form-row u-p-6-0">

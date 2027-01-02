@@ -14,6 +14,7 @@
   import ParentalOnGateway from '../components/ParentalOnGateway.svelte';
   import ApSignInNote from '../components/ApSignInNote.svelte';
   import ParentalPlace from '../components/parental/ParentalPlace.svelte';
+  import Loading from '../components/Loading.svelte';
   import { monitoredDhcpOff } from '../lib/meshMembership';
   import type { Client } from '../lib/net';
   import { targetOwner, type ControlTarget } from '../lib/controlPlacement';
@@ -287,9 +288,7 @@
       .map((c) => ({ mac: c.mac, name: c.name || c.ip || c.mac }))}
   />
 {:else if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12"><div class="skel u-h-120"></div></div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

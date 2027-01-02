@@ -11,6 +11,7 @@
   import Icon from '../Icon.svelte';
   import Modal from '../Modal.svelte';
   import PasswordInput from '../PasswordInput.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     onAdopted: () => Promise<void>;
@@ -115,7 +116,7 @@
         )}
       </p>
       {#if !loaded}
-        <div class="skel ra-skel"></div>
+        <Loading at="ready-to-adopt" inline />
       {:else if scanError}
         <p class="hint" role="alert">
           {scanError}
@@ -256,9 +257,6 @@
   }
   .ra-empty {
     margin: 0;
-  }
-  .ra-skel {
-    height: 44px;
   }
   .ra-list {
     list-style: none;

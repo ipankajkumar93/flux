@@ -20,6 +20,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import Modal from '../components/Modal.svelte';
   import HistoryItem from '../components/history/HistoryItem.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let entries = $state<HistoryEntry[]>([]);
   let loading = $state(true);
@@ -191,7 +192,7 @@
 {/if}
 
 {#if loading && entries.length === 0}
-  <div class="panel"><div class="panel-b"><div class="skel ch-skel"></div></div></div>
+  <Loading />
 {:else if unsupported}
   <div class="panel">
     <div class="panel-b ch-center">
@@ -278,9 +279,6 @@
     align-items: center;
     gap: 10px;
     margin-bottom: 16px;
-  }
-  .ch-skel {
-    height: 180px;
   }
   .ch-center {
     text-align: center;

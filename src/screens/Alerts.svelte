@@ -12,6 +12,7 @@
   import AlertTelegramCard from '../components/alerts/AlertTelegramCard.svelte';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let loading = $state(true);
   let error = $state('');
@@ -75,7 +76,7 @@
       </div>
     </div>
   {:else if loading && !settings}
-    <div class="panel narrow"><div class="panel-b"><div class="skel alp-skel"></div></div></div>
+    <Loading />
   {:else if error || !settings || !channels}
     <div class="panel narrow">
       <div class="panel-b">
@@ -120,9 +121,6 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
-  }
-  .alp-skel {
-    height: 180px;
   }
   .alp-msg {
     margin: 0;

@@ -10,6 +10,7 @@
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     loadDdns, setDdnsEnabled, addDdns, deleteDdns,
     DDNS_PROVIDERS, type DdnsState
@@ -110,7 +111,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('ddns.reachYourRouterByName', 'Reach your router by name even when your internet provider changes its IP address.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
+  <Loading />
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

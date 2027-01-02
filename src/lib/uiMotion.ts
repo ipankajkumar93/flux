@@ -34,17 +34,17 @@ function revealTab(seg: HTMLElement, arrived: Arrived) {
   }
 }
 
-/** Grey loading bars made way for the real thing: the blocks that took their place. */
+/** "Loading…" (Loading.svelte) made way for the real thing: the blocks that took its place. A title that was there stays. */
 export function afterLoading(records: readonly Pick<MutationRecord, 'target' | 'addedNodes' | 'removedNodes'>[]): HTMLElement[] {
   const isEl = (n: Node): n is HTMLElement => n.nodeType === 1;
   const places = new Set(
-    records.filter((r) => [...r.removedNodes].some((n) => isEl(n) && (n.matches('.skel') || n.querySelector('.skel')))).map((r) => r.target)
+    records.filter((r) => [...r.removedNodes].some((n) => isEl(n) && (n.matches('.loading-box') || n.querySelector('.loading-box')))).map((r) => r.target)
   );
   if (!places.size) return [];
   return records
     .filter((r) => places.has(r.target))
     .flatMap((r) => [...r.addedNodes].filter(isEl))
-    .filter((el) => !el.matches('.skel') && !el.querySelector('.skel'));
+    .filter((el) => !el.matches('.loading-box, .page-head') && !el.querySelector('.loading-box'));
 }
 
 function syncOneSeg(seg: HTMLElement, arrived: Arrived) {

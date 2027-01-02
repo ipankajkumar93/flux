@@ -17,6 +17,7 @@
     type RouterAuditSummary
   } from '../lib/audit';
   import ApSignInNote from '../components/ApSignInNote.svelte';
+  import Loading from '../components/Loading.svelte';
   import { signInToAps } from '../lib/apSignIn';
   import { beaconAuthStates } from '../lib/beaconSession';
   import {
@@ -241,12 +242,7 @@
 </div>
 
 {#if scanning && !report}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-100"></div>
-      <div class="skel u-h-100"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if report}
   <ApSignInNote nodes={lockedRouters} disabled={scanning || fixing} onSignedIn={scan}>
     {tr('configHealth.signInWhy', 'Settings there are not checked until you sign in.')}

@@ -72,7 +72,7 @@ test('auto-refresh indicators: Mesh card, Software update check, Live Monitor ti
   assert.match(mesh, /class="ar-pill active mx-ar"/);
   assert.match(mesh, /Auto · \$\{countdownText\(\)\}/);
   assert.match(mesh, /void render\(true, true\);/, 'background refresh is quiet');
-  assert.match(mesh, /if \(!background\) setHTML\(loading\(/, 'no loading placeholder on background refresh');
+  assert.match(mesh, /if \(!background\) showLoading\(/, 'no loading placeholder on background refresh');
   assert.match(mesh, /if \(isInteracting\(\)\) return;/, 'skips while the user is interacting');
   assert.equal(JSON.parse(read('public/plugins/index.json')).v, 14, 'plugin cache-buster bumped');
   assert.match(read('src/components/software/FluxUpdatePanel.svelte'), /<AutoRefreshBadge\s+prefix="Auto-check"\s+intervalMs=\{AUTO_UPDATE_INTERVAL_MS\}/);

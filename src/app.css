@@ -836,10 +836,19 @@ body:has(.unsaved-bar) .to-top{bottom:134px}
 .drawer-back{position:fixed;inset:0;background:rgba(10,14,24,.42);z-index:95;display:flex;justify-content:flex-end}
 .drawer{width:min(420px,96vw);height:100%;background:var(--panel);border-left:1px solid var(--line);box-shadow:-20px 0 60px -20px rgba(0,0,0,.4);overflow-y:auto;padding:22px;display:flex;flex-direction:column;gap:14px}
 
-.skel{height:16px;border-radius:8px;background:linear-gradient(90deg,var(--panel-2),var(--line-soft),var(--panel-2));background-size:200% 100%;animation:skel 1.4s infinite,flux-skel var(--move) ease-out .1s backwards}
-/* A quick answer never shows the grey bars. */
-@keyframes flux-skel{from{opacity:0}}
-@keyframes skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* ---- Loading ---- the one look of everything that waits (Loading.svelte; plugins use .loading-words) */
+.loading-box{position:relative;display:flex;justify-content:center;width:100%;min-height:160px;font-size:13px;color:var(--muted)}
+.loading-box.inline{min-height:72px}
+.loading-box.line{justify-content:flex-start;align-items:flex-start;min-height:0}
+.loading-box.nothing{min-height:0;overflow:hidden}
+.loading-card{position:absolute;display:flex;justify-content:center;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-sm)}
+/* In the middle, but in sight when the card is longer than the screen. */
+.loading-words{display:inline-flex;align-items:center;gap:9px;height:min(100%,320px);white-space:nowrap;color:var(--muted)}
+.line>.loading-words{height:auto;white-space:normal}
+/* A quick answer never shows it. */
+.loading-card,.loading-box>.loading-words{animation:loading-in var(--move) ease-out .1s backwards}
+@keyframes loading-in{from{opacity:0}}
 
 /* ---- Traffic ---- */
 .traffic-big{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}

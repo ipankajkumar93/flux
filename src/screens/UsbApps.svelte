@@ -7,6 +7,7 @@
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
   import { loadUsb, setSmb, setDlna, ejectMount, shareablePath, type UsbState } from '../lib/usb';
   import { toast } from '../lib/toast';
   import { t } from '../lib/i18n';
@@ -87,7 +88,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('usbApps.shareAUsbDriveWith', 'Share a USB drive with your devices and stream media from it.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-80"></div></div></div>
+  <Loading />
 {:else if error || !data}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

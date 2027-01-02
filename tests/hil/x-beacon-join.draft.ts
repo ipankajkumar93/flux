@@ -70,7 +70,7 @@ async function refreshUntil(page: Page, check: () => Promise<void>, timeout = 18
   await expect(async () => {
     const again = card(page).locator('.ra-refresh');
     if (await again.isEnabled()) await again.click();
-    await expect(card(page).locator('.ra-skel')).toHaveCount(0, { timeout: 30_000 });
+    await expect(card(page).locator('.ra-skel, .loading-box')).toHaveCount(0, { timeout: 30_000 });
     await check();
   }).toPass({ timeout });
 }

@@ -19,6 +19,7 @@
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
   import EraseSecrets from './EraseSecrets.svelte';
+  import Loading from '../Loading.svelte';
   import { leaveFromHere, newPasswordProblem, sharedAdminPassword, type SharedPassword } from '../../lib/beaconErase';
   import { type MeshNode, type MeshStatus } from '../../lib/beaconsView';
 
@@ -198,7 +199,7 @@
     {#if isAgent}
       <p class="hint u-m-0-0-12">{LEAVE_NETWORK.limitsNote}</p>
     {:else if removeLimits.state === 'loading'}
-      <p class="hint u-m-0-0-12">{tr('beaconsRemoveModal.checkingForInternetLimitsOn', 'Checking for internet limits on this router…')}</p>
+      <Loading at="remove-limits" line label={tr('beaconsRemoveModal.checkingForInternetLimitsOn', 'Checking for internet limits on this router…')} />
     {:else if removeLimits.state === 'unknown'}
       <p class="hint u-m-0-0-12">
         {tr('beaconsRemoveModal.anyInternetLimitsOnThis', 'Any internet limits on this router (parental pause, schedules, blocks) stay active. Sign in to it first to see or remove them.')}

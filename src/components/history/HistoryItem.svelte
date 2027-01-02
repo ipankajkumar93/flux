@@ -3,6 +3,7 @@
   import { tr } from '../../lib/i18n';
   import { historyPageLabel, type HistoryDetail, type HistoryEntry } from '../../lib/changeHistory';
   import HistoryDiff from './HistoryDiff.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     entry: HistoryEntry;
@@ -55,7 +56,7 @@
 
   {#if !readOnly && expanded}
     {#if detailLoading}
-      <p class="hint ch-sub">{tr('history.loadingDiff', 'Loading diff…')}</p>
+      <Loading at="history-change" line />
     {:else if detailError}
       <p class="ch-err ch-sub" role="alert">{detailError}</p>
     {:else if detail}

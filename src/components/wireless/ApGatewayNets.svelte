@@ -9,6 +9,7 @@
   import { ENC_OPTIONS, loadWireless } from '../../lib/wireless';
   import Icon from '../Icon.svelte';
   import WifiQrModal from './WifiQrModal.svelte';
+  import Loading from '../Loading.svelte';
 
   let { id }: { id: ShareId } = $props();
 
@@ -50,7 +51,7 @@
   </div>
   <div class="panel-b">
     {#if loading && !nets.length}
-      <div class="skel u-h-40"></div>
+      <Loading at={`gateway-nets-${id}`} inline />
     {:else if error}
       <p class="u-c-crit-text u-m-0" role="alert">{error}</p>
     {:else if !nets.length}

@@ -11,6 +11,7 @@
   import type { UbusClient } from '../../lib/ubus';
   import LoadFailed from '../LoadFailed.svelte';
   import Notice from '../Notice.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -78,7 +79,7 @@
 </script>
 
 {#if loadingFw}
-  <div class="skel u-h-100"></div>
+  <Loading at="ap-firewall" />
 {:else}
   {#if fwBoot === 'disabled'}
     <Notice role="status">{tr('apFirewallTab.theFirewallIsTurnedOff', 'The firewall is turned off on {beaconLabel} (it does not start with the router): it works as an access point, so the Gateway\'s firewall protects its devices. The zones and settings below only take effect if the firewall is turned on.', { beaconLabel })}</Notice>

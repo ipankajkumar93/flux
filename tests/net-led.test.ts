@@ -139,14 +139,46 @@ test('chosen colours are saved and read back; the normal ones are not written; a
   }
 });
 
-test('changing to a light without colours drops the old colours and blinks', async () => {
+test('Steady keeps the colours and is saved; Blinking and the "One colour" of Flux 0.4.2 read as Blinking', async () => {
+  const router = lab();
+  try {
+    await saveNetLed(true, LIGHT, 'steady', { nonet: 'purple' }, FAST);
+    const now = () => router.uci.flux!.netled!;
+    assert.deepEqual([now().style, now().colour_nonet], ['steady', 'purple']);
+    assert.equal((await loadNetLed())?.style, 'steady');
+    assert.equal((await readNetLedNow())?.style, 'steady');
+    await saveNetLed(true, LIGHT, 'colour', { nonet: 'purple' }, FAST);
+    assert.deepEqual([now().style, now().colour_nonet], ['colour', 'purple']);
+    now().style = 'blink';
+    assert.equal((await loadNetLed())?.style, 'colour');
+    assert.equal((await readNetLedNow())?.style, 'colour');
+  } finally {
+    router.restore();
+  }
+});
+
+test('Steady is a success only when the router shows it', async () => {
+  const router = lab();
+  const real = router.handlers['file.read']!;
+  router.handlers['file.read'] = (p, ctx) => {
+    const r = real(p, ctx) as { data?: string };
+    return r.data ? { data: r.data.replace(/steady/g, 'colour') } : r;
+  };
+  try {
+    await assert.rejects(saveNetLed(true, LIGHT, 'steady', {}, FAST), /did not respond/);
+  } finally {
+    router.restore();
+  }
+});
+
+test('changing to a light without colours drops the old colours', async () => {
   const router = lab();
   try {
     await saveNetLed(true, LIGHT, 'colour', { nonet: 'purple' }, FAST);
     assert.equal(router.uci.flux!.netled!.colour_nonet, 'purple');
     await saveNetLed(true, statusLights(hw('white:power'))[0]!, 'colour', {}, FAST);
     const s = router.uci.flux!.netled!;
-    assert.deepEqual([s.style, s.main, s.colour_nonet, s.leds], ['blink', 'white:power', undefined, ['white:power']]);
+    assert.deepEqual([s.main, s.colour_nonet, s.leds], ['white:power', undefined, ['white:power']]);
   } finally {
     router.restore();
   }

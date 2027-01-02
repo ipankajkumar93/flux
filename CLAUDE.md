@@ -10,6 +10,8 @@ Bugs here lock owners out of routers. Correctness and recoverability beat speed.
 5. Never invent ubus/UCI APIs; verify or mark `UNVERIFIED`. Plan first; wait for approval on network/wireless/firewall/DHCP/auth/packaging.
 6. Lockout-capable changes use apply-with-rollback + the management-path guard. Never render untrusted HTML. Validate everything reaching UCI/ubus.
 7. Every tab and sub tab is in the URL (`goSub`/`$subPath`), named by its label. Reuse the shared layers (`src/lib/ubus.ts`, `uciTx.ts`, `validate.ts`, `i18n.ts`, `src/components/`, `src/app.css` tokens). No hardcoding.
+   **Loading is the same everywhere, in every screen that exists or is added (user, 2027-01-02):** page, tab, sub tab, card, dialog, side window, menu: whatever
+   waits shows "Loading…" with `src/components/Loading.svelte`, in the size of what comes next. Never an empty card, never an own spinner. Design language §11.
 8. **Hardware test sheet, always and without being asked.** Every new or changed feature gets, in the same unit: its rows (`tests/hil/matrix.yaml`), what each
    must prove (`tests/hil/cases.json`), a test per case (`proof()`), `retest` on rows it touches, `npm run sheet:ui` for new controls, `npm run sheet`. `npm test` enforces it.
    **`AUDIT/TEST-SHEET.xlsx` is the user's view and must always match these files:** `npm run sheet` in the same unit as every change to rows, cases or

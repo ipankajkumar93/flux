@@ -1,6 +1,7 @@
 <script lang="ts">
   import ApIotCreate from './ApIotCreate.svelte';
   import ApIotNets from './ApIotNets.svelte';
+  import Loading from '../Loading.svelte';
   // Beacon Wi-Fi tab → IoT Wi-Fi (Monitored AP): isolated IoT networks, their policy and subnet.
   import { type IotSnapshot } from '../../lib/iot';
   import type { UbusClient } from '../../lib/ubus';
@@ -29,7 +30,7 @@
 </script>
 
 {#if loadingIot}
-  <div class="skel u-h-140"></div>
+  <Loading at="ap-iot" />
 {:else if !iotSnap || !iotSnap.nets.length || iotShowCreate}
   <ApIotCreate
     {client}

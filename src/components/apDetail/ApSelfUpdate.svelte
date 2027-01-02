@@ -11,6 +11,7 @@
   import type { UbusClient } from '../../lib/ubus';
   import Notice from '../Notice.svelte';
   import Icon from '../Icon.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -107,10 +108,7 @@
       <p class="u-m-0 u-fw-600">{updStepMsg || tr('common.updating', 'Updating…')}</p>
       <p class="hint u-m-6-0-0">{tr('apSelfUpdate.keepThisPageOpenWhile', 'Keep this page open while this beacon finishes updating.')}</p>
     {:else if updChecking && !updCheck}
-      <div class="u-flex u-items-center u-gap-10">
-        <span class="spin u-border-color-line u-border-top-color-accent"></span>
-        <span class="hint">{tr('apSelfUpdate.checkingPackageFeedForFlux', 'Checking package feed for Flux updates…')}</span>
-      </div>
+      <Loading at="ap-update" line label={tr('apSelfUpdate.checkingPackageFeedForFlux', 'Checking package feed for Flux updates…')} />
     {:else if updCheck?.problem}
       <div class="u-flex u-items-center u-gap-14 u-flex-wrap">
         <Notice class="u-m-0 u-flex-1 u-min-w-220">

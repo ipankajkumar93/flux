@@ -31,7 +31,7 @@ test('identity is public, read-only and carries no secrets; only it is granted t
   assert.deepEqual(acl.unauthenticated.read.ubus, { 'flux.mesh': ['identity'] });
   assert.equal(acl.unauthenticated.write, undefined);
   assert.match(read('openwrt/Makefile'), /flux-mesh-public\.json \$\(1\)\/usr\/share\/rpcd\/acl\.d\/flux-mesh-public\.json/);
-  assert.match(mesh, /"identity": \{ "ip": "", "join_id": "", "joined": 0, "nonce": "", "at": "", "kid": "", "colours": false \}/, 'listed in the rpcd method signature');
+  assert.match(mesh, /"identity": \{ "ip": "", "join_id": "", "joined": 0, "nonce": "", "at": "", "kid": "", "colours": false, "steady": false \}/, 'listed in the rpcd method signature');
 });
 
 test('Gateway nodes: live identities override the umdns cache; tombstones use the join id', () => {

@@ -32,6 +32,9 @@ Every new feature and every bug fix in Flux, by day, newest first. On a release,
 - **Protection & Adblock now notes that devices using another or private DNS server bypass router ad blocking.**
 
 #### Changed
+- **Loading looks the same everywhere.** Every page, tab, sub tab, dialog and side window now shows "Loading…" in cards that already have the size and place of the real ones, instead of an empty card that turned into something else. Flux remembers the sizes in your browser, so it fits your own network.
+- **Internet status light: choose Blinking or Steady.** Both show the colour you picked for each state; Steady keeps it on without blinking, also on your Adopted APs. This replaces "Colours" and "One colour": a router that used One colour now blinks in the colours. A light with only one colour still tells the states apart by blinking.
+- **Overview: the System card now comes before Security and Health.**
 - **WireGuard client list labels which tunnel carries internet traffic vs standby** when two or more enabled full-tunnel (`0.0.0.0/0`) clients are present.
 - **Local Network › Active Leases aligns the table edges with the card header**, places Search and the **Static devices** button on the right directly above the Action column, and styles **Static devices** (blue primary) and **Make static** (green) with standard Flux buttons.
 - **Flux opens a little faster:** the large health check is loaded when it runs, not with the first page.

@@ -52,30 +52,14 @@
 .u-gap-13 { gap: 13px !important; }
 .u-gap-14 { gap: 14px !important; }
 .u-gap-16 { gap: 16px !important; }
-.u-h-16 { height: 16px !important; }
 .u-h-24 { height: 24px !important; }
 .u-h-28 { height: 28px !important; }
 .u-h-30 { height: 30px !important; }
 .u-h-32 { height: 32px !important; }
 .u-h-34 { height: 34px !important; }
 .u-h-36 { height: 36px !important; }
-.u-h-40 { height: 40px !important; }
-.u-h-44 { height: 44px !important; }
 .u-h-46 { height: 46px !important; }
 .u-h-52 { height: 52px !important; }
-.u-h-56 { height: 56px !important; }
-.u-h-64 { height: 64px !important; }
-.u-h-72 { height: 72px !important; }
-.u-h-80 { height: 80px !important; }
-.u-h-90 { height: 90px !important; }
-.u-h-96 { height: 96px !important; }
-.u-h-100 { height: 100px !important; }
-.u-h-108 { height: 108px !important; }
-.u-h-110 { height: 110px !important; }
-.u-h-120 { height: 120px !important; }
-.u-h-140 { height: 140px !important; }
-.u-h-160 { height: 160px !important; }
-.u-h-180 { height: 180px !important; }
 .u-h-260 { height: 260px !important; }
 .u-m-0 { margin: 0 !important; }
 .u-m-0-0-4 { margin: 0 0 4px !important; }
@@ -139,7 +123,6 @@
 .u-p-28-24 { padding: 28px 24px !important; }
 .u-p-36 { padding: 36px !important; }
 .u-p-40 { padding: 40px !important; }
-.u-p-44 { padding: 44px !important; }
 .u-position-absolute { position: absolute !important; }
 .u-position-relative { position: relative !important; }
 .u-stroke-brand-dot { stroke: var(--brand-dot) !important; }
@@ -149,7 +132,6 @@
 .u-w-34 { width: 34px !important; }
 .u-w-46 { width: 46px !important; }
 .u-w-52 { width: 52px !important; }
-.u-w-60p { width: 60% !important; }
 .u-w-92 { width: 92px !important; }
 .u-w-100 { width: 100px !important; }
 .u-w-100p { width: 100% !important; }

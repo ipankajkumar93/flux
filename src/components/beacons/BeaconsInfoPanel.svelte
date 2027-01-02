@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Beacons: the top card while loading, when flux-mesh is missing, and on an Adopted/Monitored AP.
+  // Beacons: the top card when flux-mesh is missing, and on an Adopted/Monitored AP.
   import MeshMembershipBanner from '../MeshMembershipBanner.svelte';
   import { go } from '../../lib/stores';
 
   interface Props {
-    kind: 'loading' | 'not-installed' | 'agent';
+    kind: 'not-installed' | 'agent';
     isMonitoredAgent: boolean;
     load: (forceRefresh?: boolean, silent?: boolean) => Promise<void>;
   }
@@ -13,15 +13,7 @@
   let { kind, isMonitoredAgent, load }: Props = $props();
 </script>
 
-{#if kind === 'loading'}
-  <div class="panel u-mb-16">
-    <div class="panel-h">
-      <h2>{tr('common.addAnotherRouter', 'Add another router')}</h2>
-      <span class="sub">{tr('common.extendCoverage', 'extend coverage')}</span>
-    </div>
-    <div class="panel-b"><div class="skel u-h-108"></div></div>
-  </div>
-{:else if kind === 'not-installed'}
+{#if kind === 'not-installed'}
   <div class="panel u-mb-16">
     <div class="panel-h">
       <h2>{tr('common.addAnotherRouter', 'Add another router')}</h2>

@@ -10,6 +10,7 @@
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
   import Icon from '../components/Icon.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let cfg = $state<Ipv6Cfg | null>(null);
   let status = $state<Ipv6WanStatus>({ delegatedPrefixes: [], hasGlobalAddress: false, missingPrefix: false });
@@ -75,7 +76,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('ipv6.theNewerInternetAddressingAlongside', 'The newer internet addressing, alongside IPv4.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
+  <Loading />
 {:else if error || !cfg}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

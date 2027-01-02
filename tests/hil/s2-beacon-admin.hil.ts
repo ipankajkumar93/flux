@@ -115,7 +115,7 @@ test('@mutate @bcnadm BCN-14 Clients of the access point: Refresh, Kick, Wake', 
   expect(await waitFor(() => !stationsOf(AP).includes(mac), 60_000), 'the client left').toBe(true);
   await expect(async () => {
     await refresh.click();
-    await expect(main(page).locator('.skel')).toHaveCount(0);
+    await expect(main(page).locator('.skel, .loading-box')).toHaveCount(0);
     await expect(clientRow(page, mac)).toHaveCount(0, { timeout: 3000 });
   }).toPass({ timeout: 90_000 });
   proofBoth('BCN-14', 'Refresh shows a new client and drops one that has left');
@@ -313,7 +313,7 @@ test('@mutate @bcnadm BCN-21 Logs & Clock: a wrong clock on the access point', a
     proofBoth('BCN-21', "the Wi-Fi country equals the Gateway's afterwards");
     await openRoute(page, 'overview');
     await openRoute(page, 'config-health');
-    await expect(main(page).locator('.skel')).toHaveCount(0, { timeout: 90_000 });
+    await expect(main(page).locator('.skel, .loading-box')).toHaveCount(0, { timeout: 90_000 });
     await expect(main(page)).toContainText(apName(), { timeout: 60_000 });
     await expect(wrong).toHaveCount(0, { timeout: 60_000 });
     proofBoth('BCN-21', 'the finding is gone in Config Health');

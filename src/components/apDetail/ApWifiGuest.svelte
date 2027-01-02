@@ -3,6 +3,7 @@
   import ApGuestCreate from './ApGuestCreate.svelte';
   // Beacon Wi-Fi tab → Guest Wi-Fi (Monitored AP): isolated guest networks and their subnet.
   import PasswordInput from '../PasswordInput.svelte';
+  import Loading from '../Loading.svelte';
   import { saveGuest, setAllGuestsEnabled, renumberGuestSubnet, type GuestNet, type GuestState } from '../../lib/guest';
   import { startRollbackConfirm } from '../../lib/confirm';
   import { toast } from '../../lib/toast';
@@ -96,7 +97,7 @@
 </script>
 
 {#if loadingGuest}
-  <div class="skel u-h-140"></div>
+  <Loading at="ap-guest" />
 {:else if !guestState || !guestState.guests.length}
   <ApGuestCreate {client} {beaconLabel} {syncBackAfterMutation} />
 {:else}

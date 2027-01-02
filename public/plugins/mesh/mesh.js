@@ -350,10 +350,12 @@ export default {
         <p class="hint" style="margin:0">On each router in your mesh: <span class="mono">apk add flux-full flux-mesh</span>, then reopen this screen.</p>
       </div></div>`;
 
+    /** The look of Flux's own "Loading…". */
+    const loadingWords = (msg) => `<span class="loading-words"><span class="spin u-border-color-line u-border-top-color-accent" aria-hidden="true"></span>${esc(msg)}</span>`;
     const loading = (msg) => `
       <div class="page-head"><div><h1>Mesh Wi-Fi</h1>
         <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p></div></div>
-      <div class="panel" style="max-width:${CARD_W}"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">${esc(msg)}</div></div>`;
+      ${api.showLoading ? '' : `<div class="loading-box" role="status" aria-busy="true">${loadingWords(msg)}</div>`}`;
 
     /**
      * Shared preset + Custom control (same segmented style as the Roaming assistant). `enabled` follows the
@@ -415,7 +417,7 @@ export default {
             : '<span class="statechip st-ok">All good</span>';
       const dis = fixing || healthState === 'loading' ? ' disabled' : '';
       let body;
-      if (healthState === 'loading' && !health) body = '<p class="hint" style="margin:0">Checking roaming between your routers…</p>';
+      if (healthState === 'loading' && !health) body = loadingWords('Checking roaming between your routers…');
       else if (healthState === 'error') body = `<p class="hint" style="margin:0" role="alert">Could not check roaming: ${esc(healthErr)}</p>`;
       else if (!f.length) {
         const p = health.peers;
@@ -645,14 +647,26 @@ export default {
       const slot = container.querySelector ? container.querySelector('.mx-backhaul-slot') : null;
       if (slot && api.mesh && typeof api.mesh.placeBackhaul === 'function') api.mesh.placeBackhaul(slot);
     };
-    const setHTML = (html) => { if (alive) { container.innerHTML = html; placeBackhaul(); } };
+    /** Ends Flux's "Loading…", after the real content took its place (then it knows the size for the next time). */
+    let loadingDone = null;
+    const setHTML = (html) => {
+      if (!alive) return;
+      container.innerHTML = html;
+      if (loadingDone) loadingDone();
+      loadingDone = null;
+      placeBackhaul();
+    };
+    const showLoading = (msg) => {
+      setHTML(loading(msg));
+      if (alive && api.showLoading) loadingDone = api.showLoading(container, 'mesh', msg);
+    };
 
     async function render(forceRefresh = false, background = false) {
       if (rendering) return;
       rendering = true;
       const badge = background && container.querySelector ? container.querySelector('.mx-ar') : null;
       if (badge && badge.classList) badge.classList.add('syncing');
-      if (!background) setHTML(loading(forceRefresh ? 'Refreshing mesh routers…' : 'Checking mesh status…'));
+      if (!background) showLoading(forceRefresh ? 'Refreshing mesh routers…' : 'Checking mesh status…');
       try {
         await renderInner(forceRefresh, background);
       } finally {

@@ -8,13 +8,17 @@
   import { toast } from '../lib/toast';
   import { loadUsageSave, setUsageSave } from '../lib/usageSave';
   import Help from './Help.svelte';
+  import Loading from './Loading.svelte';
 
   /** null = not read yet, or this user may not read it: nothing is shown. */
   let on: boolean | null = $state(null);
   let busy = $state(false);
+  /** Until the first answer: the card may still come. */
+  let reading = $state(true);
 
   onMount(async () => {
     on = await loadUsageSave();
+    reading = false;
   });
 
   async function toggle(e: Event & { currentTarget: HTMLInputElement }) {
@@ -38,7 +42,9 @@
   }
 </script>
 
-{#if on !== null}
+{#if reading}
+  <Loading at="usage-save" />
+{:else if on !== null}
   <div class="panel usage-save">
     <div class="panel-h">
       <h2>

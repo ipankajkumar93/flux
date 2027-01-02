@@ -112,6 +112,24 @@ is "a colour that does not exist: as if nothing was chosen" "$(rgb)" "0/255/0"
 led amber:status none 0; net nonet; set_cfg "$ON $LIGHT uci add_list flux.netled.leds=amber:status;"; apply; sleep 1
 is "a real yellow LED is used alone" "$(rgb) $(b amber:status)" "0/0/0 255"
 x 'rm -rf /t/leds/amber:status'; net online; set_cfg "$ON $COLOUR"; apply; sleep 1
+echo "--- steady: the same colours, always on"
+still() { echo "$(rgb) $(t red:status) $(t green:status) $(t blue:status)"; }
+net online; set_cfg "$ON $COLOUR uci set flux.netled.style=steady;"; apply
+is "online: green stays on" "$(still) $(x 'jsonfilter -i /tmp/flux-netled.json -e @.shows -e @.style' | tr '\n' ' ')" "0/255/0 none none none steady steady "
+net nonet; sleep 2
+is "no internet: red + green stay on" "$(state) $(still)" "nonet 255/255/0 none none none"
+net noroute; sleep 2
+is "no connection: red stays on" "$(state) $(still)" "down 255/0/0 none none none"
+x 'uci set flux.netled.dark=1; uci commit flux'; apply
+is "all LEDs off: dark" "$(rgb)" "0/0/0"
+x 'uci -q delete flux.netled.dark; uci commit flux'; apply
+is "on again: still steady" "$(still)" "255/0/0 none none none"
+fix() { x '/etc/init.d/flux-netled stop'; led red:status none 0; led green:status none 0; led blue:status default-on 255; } # a stand-in forgets what it can do
+net online; fix; set_cfg "$ON $COLOUR"; x '/etc/init.d/flux-netled start'; sleep 2
+is "blinking again" "$(rgb) $(slow green:status)" "0/255/0 timer 700 700"
+fix; set_cfg "$ON $COLOUR uci set flux.netled.style=blink;"; x '/etc/init.d/flux-netled start'; sleep 2
+is "One colour, saved by Flux 0.4.2: blinks in the colours" "$(rgb) $(slow green:status) $(x 'jsonfilter -i /tmp/flux-netled.json -e @.style')" "0/255/0 timer 700 700 colour"
+fix; set_cfg "$ON $COLOUR"; x '/etc/init.d/flux-netled start'; sleep 2
 echo "--- one failed check changes nothing"
 x 'rm -f /t/once; cat > /t/ping' <<'P'
 #!/bin/sh
@@ -136,10 +154,10 @@ x 'uci set flux.netled.enabled=0; uci commit flux'; apply
 is "as before" "$(rgb) $(t blue:status)" "0/0/255 default-on"
 is "no state, no process" "$(state)$(x 'pgrep -f "[n]et-led.uc run"')" ""
 is "OpenWrt's LED service not needed" "$(x 'grep restart /t/ledcalls')" ""
-echo "--- blinking, on an LED that has its own rule"
+echo "--- a light with one colour blinks, also with steady; its LED has its own rule"
 fresh; x 'uci set system.r=led; uci set system.r.sysfs=green:status; uci set system.r.trigger=netdev; uci commit system'
 led green:status netdev 0; net online
-set_cfg "$ON uci set flux.netled.style=blink; uci set flux.netled.main=green:status;"; apply
+set_cfg "$ON uci set flux.netled.style=steady; uci set flux.netled.main=green:status;"; apply
 is "online: steady" "$(b green:status) $(t green:status)" "255 none"
 net nonet; sleep 2
 is "no internet: slow" "$(t green:status) $(x 'cat /t/leds/green:status/delay_on')" "timer 700"
@@ -153,6 +171,8 @@ echo "--- one LED with every colour inside"
 fresh; led rgb:status none 0; x 'echo "red green blue" > /t/leds/rgb:status/multi_index; echo "0 0 9" > /t/leds/rgb:status/multi_intensity'
 net nonet; set_cfg "$ON uci set flux.netled.style=colour; uci set flux.netled.main=rgb:status;"; apply
 is "blue, slowly" "$(x 'cat /t/leds/rgb:status/multi_intensity') $(slow rgb:status)" "0 0 255 timer 700 700"
+set_cfg "$ON uci set flux.netled.style=steady; uci set flux.netled.main=rgb:status;"; apply
+is "blue, steady" "$(x 'cat /t/leds/rgb:status/multi_intensity') $(t rgb:status) $(b rgb:status)" "0 0 255 none 255"
 x '/etc/init.d/flux-netled stop'
 is "colour given back" "$(x 'cat /t/leds/rgb:status/multi_intensity')" "0 0 9"
 echo "--- colours on LEDs that cannot blink"
@@ -186,19 +206,28 @@ x 'echo off > /t/gwlight'; sleep 5
 is "Gateway off: the lights are given back" "$(rgb) $(x 'jsonfilter -i /tmp/flux-netled.json -e @.shows')" "0/0/255 off"
 x 'touch /t/gwoff; /etc/init.d/flux-netled restart'; sleep 2
 is "Gateway away after a restart: still off" "$(rgb)" "0/0/255"
-x '/etc/init.d/flux-netled stop'; led green:status none 0; x 'rm /t/gwoff; echo blink > /t/gwlight'; net nonet; x '/etc/init.d/flux-netled start'; sleep 2
-is "Gateway on, blinking" "$(t green:status) $(rgb | cut -d/ -f1,3)" "timer 0/0"
+fix; x 'rm /t/gwoff; echo blink > /t/gwlight'; net nonet; x '/etc/init.d/flux-netled start'; sleep 2
+is "Gateway with Flux 0.4.2 and One colour: blinks in this router's own colours" "$(rgb) $(slow blue:status)" "0/0/255 timer 700 700"
+fix; x 'echo steady:cyan,purple,red > /t/gwlight; : > /t/asked; /etc/init.d/flux-netled start'; sleep 2
+is "Gateway steady: its colours, always on; asked for" "$(rgb) $(t red:status) $(t blue:status) $(x 'tail -1 /t/asked | grep -c "\"steady\": *true"')" "255/0/255 none none 1"
+x 'mv /t/fetch /t/fetch.new; cat > /t/fetch; chmod 755 /t/fetch' <<'P'
+#!/bin/sh
+case "$*" in *steady*) echo '{"result":[2]}' ;; *) exec /t/fetch.new "$@" ;; esac
+P
+fix; x 'echo colour:purple,cyan,red > /t/gwlight; : > /t/asked; /etc/init.d/flux-netled start'; sleep 2
+is "a Gateway that does not know steady is asked for its colours only" "$(rgb) $(x 'tail -1 /t/asked | grep -c "\"colours\": *true"')" "0/255/255 1"
+x 'mv /t/fetch.new /t/fetch'
 x '/etc/init.d/flux-netled stop'; led red:status none 0; led green:status none 0; led blue:status default-on 255; x 'echo colour:cyan,purple,red > /t/gwlight; /etc/init.d/flux-netled start'; sleep 2
 is "Gateway's colours, asked for" "$(rgb) $(x 'tail -1 /t/asked | grep -c "\"colours\": *true"')" "255/0/255 1"
 x 'echo "colour:no,such,thing" > /t/gwlight'; sleep 3
 is "colours this router cannot show: its own" "$(rgb)" "0/0/255"
 x '/etc/init.d/flux-netled stop'; led red:status none 0; led green:status none 0; led blue:status default-on 255; x 'echo blink > /t/gwlight; /etc/init.d/flux-netled start'; sleep 2
 x 'echo agent > /t/gwrole; echo off > /t/gwlight'; sleep 3
-is "an answer that is not from a Gateway is ignored" "$(t green:status)" "timer"
+is "an answer that is not from a Gateway is ignored" "$(t blue:status)" "timer"
 # Paired (U-PAIR): only an answer its own Gateway signed counts. The real helper; the Gateway's keys are in /t/gwkeys.
 $D cp "$ROOT/openwrt/files-mesh/usr/libexec/flux/mesh-pair.uc" "$C:/usr/libexec/flux/mesh-pair.uc" >/dev/null 2>&1
 x 'apk update >/dev/null; apk add ucode-mod-digest >/dev/null; FLUX_PAIR_DIR=/t/gwkeys ucode /usr/libexec/flux/mesh-pair.uc new | ucode /usr/libexec/flux/mesh-pair.uc accept; echo controller > /t/gwrole; echo off > /t/gwlight'; sleep 4
-is "paired: an unsigned answer is ignored" "$(t green:status)" "timer"
+is "paired: an unsigned answer is ignored" "$(t blue:status)" "timer"
 x 'cat > /t/fetch; chmod 755 /t/fetch' <<'P'
 #!/bin/sh
 q=$(echo "$*" | sed -n 's/.*"nonce": *"\([0-9a-f]*\)", *"kid": *"\([0-9a-f]*\)".*/"nonce":"\1","kid":"\2"/p')
@@ -213,9 +242,12 @@ is "a Monitored AP keeps its own setting (off)" "$(rgb)$(state)" "0/0/255"
 if [ -f "$ROOT/openwrt/files-mesh/usr/libexec/rpcd/flux.mesh" ]; then
 	$D cp "$ROOT/openwrt/files-mesh/usr/libexec/rpcd/flux.mesh" "$C:/t/mesh" >/dev/null 2>&1
 	says() { x "uci set flux.mesh.role=$1; uci -q delete flux.netled; uci set flux.netled=netled; $2 uci commit flux; echo '{}' | sh /t/mesh call identity | jsonfilter -e @.light"; }
-	is "Gateway says: default, off, blink; an AP says nothing" "$(says controller '') $(says controller 'uci set flux.netled.enabled=0;') $(says controller 'uci set flux.netled.style=blink;') '$(says agent '')'" "colour off blink ''"
+	is "Gateway says: default, off, steady to an older Flux that does not ask for it; an AP says nothing" "$(says controller '') $(says controller 'uci set flux.netled.enabled=0;') $(says controller 'uci set flux.netled.style=steady;') '$(says agent '')'" "colour off colour ''"
 	asks() { x "echo '{\"state\":\"online\",\"colours\":{\"online\":\"green\",\"nonet\":\"purple\",\"down\":\"red\"}}' > /tmp/flux-netled.json; uci set flux.mesh.role=controller; uci -q delete flux.netled.enabled; uci -q delete flux.netled.style; uci commit flux; echo '$1' | sh /t/mesh call identity | jsonfilter -e @.light"; }
 	is "Gateway says its colours only to one that asks" "$(asks '{"colours":true}') $(asks '{}')" "colour:green,purple,red colour"
+	x 'uci set flux.netled.style=steady; uci commit flux'
+	said() { x "echo '$1' | sh /t/mesh call identity | jsonfilter -e @.light"; }
+	is "and steady only to one that knows it" "$(said '{"colours":true,"steady":true}') $(said '{"steady":true}') $(said '{"colours":true}')" "steady:green,purple,red steady colour:green,purple,red"
 fi
 
 x '/etc/init.d/flux-netled disable; cp /t/led.real /etc/init.d/led; rm -rf /t /etc/init.d/flux-netled /usr/libexec/flux/net-led.uc; uci -q delete flux.netled; uci -q delete flux.mesh; uci commit flux'

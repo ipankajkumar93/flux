@@ -12,6 +12,7 @@
   import AccessMatrix from '../components/accessMap/AccessMatrix.svelte';
   import ZonePanel from '../components/accessMap/ZonePanel.svelte';
   import PathRow from '../components/accessMap/PathRow.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     loadAccessMap,
     checkPurpose,
@@ -134,7 +135,7 @@
 </div>
 
 {#if loading && !map}
-  <div class="panel"><div class="panel-b"><div class="skel am-skel"></div></div></div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b am-center">
@@ -258,9 +259,6 @@
     gap: 4px;
     font-size: 13px;
     color: var(--ink-dim);
-  }
-  .am-skel {
-    height: 260px;
   }
   .am-center {
     text-align: center;

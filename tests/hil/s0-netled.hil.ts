@@ -1,5 +1,5 @@
-// LED Config > Internet status light on R1 (Gateway) with R2 following as an Adopted AP (NL1, NL2, NL3), and with R2
-// as a Monitored AP (NL4). The light is read from the kernel (/sys/class/leds), never from the page.
+// LED Config > Internet status light on R1 (Gateway) with R2 following as an Adopted AP (NL1, NL2, NL3, NL6), and with
+// R2 as a Monitored AP (NL4). The light is read from the kernel (/sys/class/leds), never from the page.
 // The faults are made on R1 at runtime only (interface down, a firewall table of our own), and R1 undoes them by
 // itself after 150 s if this test dies. R1's Wi-Fi uplink is not used by the machine that runs the tests.
 import { test, expect, type Page } from '@playwright/test';
@@ -28,6 +28,8 @@ const GREEN: Lamp = { red: 'off', green: SLOW, blue: 'off' };
 const RED: Lamp = { red: SLOW, green: 'off', blue: 'off' };
 const YELLOW: Lamp = { red: SLOW, green: SLOW, blue: 'off' };
 const PURPLE: Lamp = { red: SLOW, green: 'off', blue: SLOW };
+/** The same light with Steady: what blinked stays on. */
+const still = (l: Lamp) => Object.fromEntries(COLOURS.map((c) => [c, l[c] === SLOW ? 'on' : l[c]])) as Lamp;
 /** No internet, nothing chosen: this router has a blue LED and no yellow one. */
 const BLUE: Lamp = { red: 'off', green: 'off', blue: SLOW };
 /** The status light as OpenWrt leaves it after start-up on this router: red, steady. */
@@ -151,7 +153,7 @@ test('@mutate @nl @nl1 NL1 Light on by default, Test, red without uplink, off gi
   expect(uciChanges(GW)).toBe('');
 });
 
-test('@mutate @nl @nl2 NL2 Router in front answers, internet does not: the chosen yellow; one colour: slow blink, steady when online', async ({
+test('@mutate @nl @nl2 NL2 Router in front answers, internet does not: the chosen yellow; Steady: the same yellow without blinking', async ({
   page
 }) => {
   test.setTimeout(400_000);
@@ -176,19 +178,19 @@ EOF`;
     const off = [apart(GW), apart(GW), apart(GW)];
     console.log(`NL2 red and green apart: ${off.join(', ')} of 100 looks`);
     expect(Math.max(...off), 'red and green blink together').toBeLessThanOrEqual(3);
-    await card(page).getByRole('combobox', { name: 'Shown as' }).selectOption('blink');
-    await becomes(GW, GREEN, 60_000, 'NL2 one colour, slow');
-    proof('NL2', 'one-colour style: a slow blink instead of a colour');
+    await card(page).getByRole('combobox', { name: 'Shown as' }).selectOption('steady');
+    await becomes(GW, still(YELLOW), 60_000, 'NL2 steady yellow');
+    proof('NL2', 'Steady: the same colour for no internet, always on');
   } finally {
     mended('nft delete table inet hilnet');
   }
-  await becomes(GW, { red: 'off', green: 'on', blue: 'off' }, 60_000, 'NL2 internet back, one colour: steady');
+  await becomes(GW, still(GREEN), 60_000, 'NL2 internet back, steady green');
   proof('NL2', 'internet back: the state follows by itself');
   await card(page).getByRole('combobox', { name: 'Shown as' }).selectOption('colour');
   expect(await waitFor(() => stateOf(GW).style === 'colour', 30_000)).toBe(true);
 });
 
-test('@mutate @nl @nl3 NL3 Gateway off / on / blinking: the Adopted AP follows, signed in or not; it cannot turn it off itself', async ({
+test('@mutate @nl @nl3 NL3 Gateway off / on / steady: the Adopted AP follows, signed in or not; it cannot turn it off itself', async ({
   page,
   browser
 }) => {
@@ -229,10 +231,9 @@ test('@mutate @nl @nl3 NL3 Gateway off / on / blinking: the Adopted AP follows, 
   expect(await becomes(AP, OWN, 40_000, 'NL3 R2 signed in, off')).toBeLessThanOrEqual(12);
   await setLight(page, true);
   await becomes(AP, GREEN, 40_000, 'NL3 R2 signed in, on');
-  await card(page).getByRole('combobox', { name: 'Shown as' }).selectOption('blink');
-  expect(await waitFor(() => heard() === 'blink' && stateOf(AP).style === 'blink', 40_000), 'R2 blinking style').toBe(
-    true
-  );
+  await card(page).getByRole('combobox', { name: 'Shown as' }).selectOption('steady');
+  await becomes(AP, still(GREEN), 40_000, 'NL3 R2 steady');
+  expect(heard()).toBe('steady:green,blue,red');
   proofBoth('NL3', 'off, on, style and colours of the Gateway are on R2 within 40 seconds');
 
   // On R2 itself: shown as managed, no switch to use.
@@ -249,6 +250,61 @@ test('@mutate @nl @nl3 NL3 Gateway off / on / blinking: the Adopted AP follows, 
   await card(page).getByRole('combobox', { name: 'Shown as' }).selectOption('colour');
   expect(await waitFor(() => heard().startsWith('colour'), 60_000), 'R2 back to colours').toBe(true);
   expect(sh(AP, 'uci export flux'), 'nothing written to R2 settings').toBe(flux[AP]);
+});
+
+test('@mutate @nl @nl6 NL6 Steady: same colours without blinking, kept after a restart of the light, all LEDs off and on, and Test', async ({
+  page
+}) => {
+  test.setTimeout(400_000);
+  await becomes(GW, GREEN, 60_000, 'NL6 start');
+  await signIn(page, GW);
+  await openRoute(page, 'led-config');
+  const style = card(page).getByRole('combobox', { name: 'Shown as' });
+  await expect(style.locator('option')).toHaveText(['Blinking', 'Steady']);
+  await style.selectOption({ label: 'Steady' });
+  expect(await becomes(GW, still(GREEN), 40_000, 'NL6 steady')).toBeLessThanOrEqual(15);
+  expect(uciGet(GW, 'flux.netled.style')).toBe('steady');
+  await card(page).getByLabel('Internet works').selectOption('purple');
+  await becomes(GW, still(PURPLE), 40_000, 'NL6 steady purple, two LEDs');
+  proof('NL6', 'Steady: the chosen colour is on without blinking, also one made by two LEDs');
+
+  // Test shows every state, and none of them blinks.
+  const go = card(page).getByRole('button', { name: 'Test', exact: true });
+  await expect(go).toBeEnabled({ timeout: 30_000 });
+  await go.click();
+  const seen = new Set<string>();
+  for (let i = 0; i < 18; i++) {
+    seen.add(JSON.stringify(lamp(GW)));
+    await page.waitForTimeout(700);
+  }
+  console.log(`NL6 test showed: ${[...seen].join(' ')}`);
+  for (const l of [PURPLE, BLUE, RED]) expect([...seen]).toContain(JSON.stringify(still(l)));
+  expect(
+    [...seen].filter((l) => l.includes('blink')),
+    'nothing blinks'
+  ).toEqual([]);
+  proof('NL6', 'Test shows all three colours without blinking');
+
+  sh(GW, '/etc/init.d/flux-netled restart; true');
+  await becomes(GW, still(PURPLE), 40_000, 'NL6 after a restart of the light');
+  await page.reload();
+  await expect(style).toHaveValue('steady', { timeout: 30_000 });
+  await main(page).getByRole('button', { name: 'Turn all LEDs off', exact: true }).click();
+  await becomes(GW, { red: 'off', green: 'off', blue: 'off' }, 60_000, 'NL6 all LEDs off');
+  await main(page).getByRole('button', { name: 'Turn LEDs on', exact: true }).click();
+  await becomes(GW, still(PURPLE), 60_000, 'NL6 LEDs on again');
+  proof('NL6', 'Steady is kept after the light restarts and after Turn all LEDs off and on');
+
+  await expect(style).toBeEnabled({ timeout: 30_000 });
+  await style.selectOption({ label: 'Blinking' });
+  await becomes(GW, PURPLE, 40_000, 'NL6 blinking again');
+  proof('NL6', 'Blinking again: the same colour blinks slowly');
+  // What Flux 0.4.2 saved for "One colour".
+  sh(GW, 'uci set flux.netled.style=blink; uci commit flux; /etc/init.d/flux-netled restart; true');
+  await becomes(GW, PURPLE, 40_000, 'NL6 setting of an older version');
+  await page.reload();
+  await expect(style).toHaveValue('colour', { timeout: 30_000 });
+  proof('NL6', 'One colour saved by an older Flux: shown as Blinking, in the chosen colours');
 });
 
 test('@mutate @nl3left NL3-LEFT After R2 left: the Gateway light no longer decides for it', async ({ page }) => {

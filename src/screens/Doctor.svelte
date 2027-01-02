@@ -6,6 +6,7 @@
   import { runDoctor, overall, type Finding, type Severity } from '../lib/doctor';
   import { go } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let findings = $state<Finding[]>([]);
   let busy = $state(true);
@@ -61,10 +62,7 @@
   </div>
   <div class="panel-b doc-list">
     {#if !findings.length && busy}
-      <div class="u-grid u-gap-10">
-        <div class="skel u-h-52"></div>
-        <div class="skel u-h-52"></div>
-      </div>
+      <Loading at="doctor" inline />
     {:else}
       {#each findings as f (f.id)}
         <div class="devrow2 doc-row">

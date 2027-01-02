@@ -3,9 +3,9 @@
 ["c","Internet","common.internet"],
 ["c","Devices","common.devices"],
 ["c","Speed","overviewStatusCards.speed"],
+["c","System","overviewSystemCard.system"],
 ["c","Security","common.security"],
 ["c","Health","overviewSecurityHealth.health"],
-["c","System","overviewSystemCard.system"],
 ["c","Topology","overviewTopology.topology"],
 ["c","Connected Devices","overviewDevices.connectedDevices"]
 ],

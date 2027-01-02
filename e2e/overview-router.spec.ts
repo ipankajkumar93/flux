@@ -58,3 +58,16 @@ test('Topology: with every access point on, nothing says offline', async ({ page
   await expect(hub).toBeVisible({ timeout: 20_000 });
   await expect(hub).not.toContainText('offline');
 });
+
+test('the cards at the top: System before Security and Health', async ({ page }) => {
+  await signIn(page, '#overview');
+  await expect(page.locator('.home-cards .hcard-title')).toHaveText([
+    'Internet',
+    'Wi-Fi',
+    'Devices',
+    'Speed',
+    'System',
+    'Security',
+    'Health'
+  ]);
+});

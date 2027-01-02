@@ -21,6 +21,7 @@ New code must fully meet `openwrt-ui-quality`. Steps, in order:
 5. **Screen** in `src/screens/`, composed from shared components (`flux-frontend-standards`):
    plain-language labels, `<Help>`, advanced settings collapsed, `<LuciMap>` at the bottom,
    `$session.readOnly` respected, i18n keys, every async state, ≤~300 lines (split it into components).
+   Everything that waits shows `<Loading>` in the size of what comes, never an empty card (design language §11); then `npm run shapes`.
 6. **Navigation:** add the entry in `src/lib/nav.ts` with a unique `NavTone`.
 7. **Mock parity:** realistic 25.12 fixtures + stateful handlers in `src/lib/mockUbus.ts`, so
    `npm run dev` / `build:demo` work end-to-end.

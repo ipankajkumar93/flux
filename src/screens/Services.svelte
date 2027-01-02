@@ -23,6 +23,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import LoadFailed from '../components/LoadFailed.svelte';
   import Icon from '../components/Icon.svelte';
+  import Loading from '../components/Loading.svelte';
 
   const tab = $derived(pickTab($subPath[0], ['startup-services', 'scheduled-tasks']));
   let available = $state(true);
@@ -136,7 +137,7 @@
 </div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-grid u-gap-10"><div class="skel u-h-44"></div><div class="skel u-h-44"></div></div></div>
+  <Loading />
 {:else if loadError}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{loadError}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else if tab === 'startup-services'}

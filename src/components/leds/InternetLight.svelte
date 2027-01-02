@@ -31,6 +31,7 @@
   import Help from '../Help.svelte';
   import NetLedColours from './NetLedColours.svelte';
   import NetLedStates from './NetLedStates.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     hwLeds: SysfsLedInfo[];
@@ -46,6 +47,8 @@
   let saved = $state<NetLedSetting | null>(null);
   let now = $state<NetLedNow | null>(null);
   let failed = $state('');
+  /** Until the first answer: the card may still come. */
+  let reading = $state(true);
   let main = $state('');
   let style = $state<NetLedStyle>('colour');
   let chosen = $state<Partial<Colours>>({});
@@ -55,7 +58,6 @@
 
   const lights = $derived(statusLights(hwLeds));
   const light = $derived(lightOf(lights, main) ?? lights[0]);
-  const shown = $derived<NetLedStyle>(light?.colour ? style : 'blink');
   /** An Adopted AP: on/off, style and colours come from the Gateway. */
   const follows = $derived(Boolean(now?.gateway));
   /** The router knows best what its light can show; until it says so, the LED names tell. */
@@ -94,6 +96,8 @@
       failed = '';
     } catch (e) {
       failed = errorText(e, tr('netLed.unreadable', 'Could not read the internet status light.'));
+    } finally {
+      reading = false;
     }
   }
   $effect(() => {
@@ -136,7 +140,7 @@
     busy = true;
     try {
       if (want !== false && !(await mayTake())) return;
-      await saveNetLed(want, light, shown, chosen);
+      await saveNetLed(want, light, style, chosen);
       const aps = want === null ? 0 : await tellAccessPoints();
       const done =
         want === false
@@ -188,7 +192,9 @@
   }
 </script>
 
-{#if failed}
+{#if reading}
+  <Loading at="internet-light" />
+{:else if failed}
   <div class="panel net-led">
     <div class="panel-h"><h2>{tr('netLed.title', 'Internet status light')}</h2></div>
     <div class="panel-b">
@@ -203,7 +209,7 @@
         {tr('netLed.title', 'Internet status light')}<Help
           text={tr(
             'netLed.help',
-            'The router checks its connection every 10 seconds with a ping to 1.1.1.1 or 9.9.9.9 (or your own test address from Speed & Uptime) and shows the result on one light, which blinks slowly. A change shows after about 20 seconds. No connection means the modem or router in front of this one does not answer. Choose a colour for each state and press Test to see all three on the router: many colours are two LEDs together and look different on every router. If colours are hard to tell apart, choose One colour: steady, slow or fast blinking then tells the difference. Adopted APs use the same colours as their Gateway.'
+            'The router checks its connection every 10 seconds with a ping to 1.1.1.1 or 9.9.9.9 (or your own test address from Speed & Uptime) and shows the result on one light. A change shows after about 20 seconds. No connection means the modem or router in front of this one does not answer. Choose a colour for each state and press Test to see all three on the router: many colours are two LEDs together and look different on every router. Blinking and Steady show the same colours: one blinks slowly, the other stays on. If some colours are hard to tell apart, choose others for the three states. Adopted APs use the same colours as their Gateway.'
           )}
         />
       </h2>
@@ -217,8 +223,8 @@
             onchange={changed}
             disabled={busy || follows || $session.readOnly}
           >
-            <option value="colour">{tr('netLed.colours', 'Colours')}</option>
-            <option value="blink">{tr('netLed.oneColour', 'One colour')}</option>
+            <option value="colour">{tr('netLed.styleBlinking', 'Blinking')}</option>
+            <option value="steady">{tr('netLed.styleSteady', 'Steady')}</option>
           </select>
         {/if}
         <label class="toggle">
@@ -236,11 +242,12 @@
       {#if !light}
         <p class="hint u-m-0">{tr('netLed.noLight', 'This router has no light that Flux can use for this.')}</p>
       {:else}
-        {#if shown === 'colour' && colours}
+        {#if light.colour && colours}
           <NetLedColours
             {light}
             {can}
             {colours}
+            steady={style === 'steady'}
             {lit}
             disabled={busy || follows || !!$session.readOnly}
             onpick={pick}

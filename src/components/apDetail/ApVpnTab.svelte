@@ -5,6 +5,7 @@
   import { loadVpn, setWgEnabled, setOvpnEnabled, type VpnState } from '../../lib/vpn';
   import { session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -35,7 +36,7 @@
 </script>
 
 {#if loadingVpn}
-  <div class="skel u-h-80"></div>
+  <Loading at="ap-vpn" />
 {:else if !vpnState || (!vpnState.wg.length && !vpnState.ovpn.length)}
   <p class="hint">{tr('apVpnTab.noWireguardOrOpenvpnTunnels', 'No WireGuard or OpenVPN tunnels configured on this Monitored AP.')}</p>
 {:else}

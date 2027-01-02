@@ -13,6 +13,7 @@
   import { addStaticRoute, deleteNetworkSection, type NetInterfaceStatus, type StaticRoute } from '../../lib/lan';
   import { routeIfOptions, type RouteDraft } from '../../lib/lanView';
   import Icon from '../Icon.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     /** Kept by the page, so it is read once and not on every tab change. */
@@ -122,7 +123,7 @@
       </b>{tr('lanPortsRoutesTab.itKeepsYourMainNetwork', ': it keeps your main network and the port you are connected through working.')}
     </p>
     {#if portSnapLoading && !portSnap}
-      <div class="skel u-h-120"></div>
+      <Loading at="lan-ports" inline />
     {:else if portSnapErr}
       <p class="u-c-crit-text u-m-0">
         {portSnapErr} <button class="link-btn" type="button" onclick={() => void loadPortSnap()}>{tr('common.retry', 'Retry')}</button>

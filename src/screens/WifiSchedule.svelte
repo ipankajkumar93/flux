@@ -17,9 +17,12 @@
   import ManagedByGateway from '../components/ManagedByGateway.svelte';
   import { isAdoptedAp } from '../lib/meshMembership';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let networks = $state<{ ssid: string; network: string }[]>([]);
   let loading = $state(true);
+  /** The first reading is done: the whole page comes at once, nothing is pushed down later. */
+  let opened = $state(false);
   let error = $state('');
   let targets = $state<MeshTarget[]>([]);
   /** '' = this router, else a Monitored AP's IP. */
@@ -43,6 +46,7 @@
       error = errorText(e, tr('wifisched.wirelessLoadFailed', 'Could not read the Wi-Fi networks.'));
     } finally {
       loading = false;
+      opened = true;
     }
   }
   onMount(async () => {
@@ -86,7 +90,7 @@
   </div>
 </div>
 
-{#if monitored.length > 0}
+{#if opened && monitored.length > 0}
   <div class="panel wsp-col wsp-gap">
     <div class="panel-b wsp-target">
       <label class="lbl" for="wsp-router">{tr('wifisched.router', 'Router')}</label>
@@ -113,7 +117,7 @@
 {/if}
 
 {#if loading}
-  <div class="panel wsp-col"><div class="panel-b"><div class="skel wsp-skel"></div></div></div>
+  <Loading />
 {:else if error}
   <div class="panel wsp-col">
     <div class="panel-b">
@@ -151,9 +155,6 @@
     max-width: 900px;
     width: 100%;
     margin-inline: auto;
-  }
-  .wsp-skel {
-    height: 120px;
   }
   .wsp-empty {
     text-align: center;

@@ -16,6 +16,7 @@
   import ApSignInNote from '../components/ApSignInNote.svelte';
   import DevicesAddModal from '../components/devices/DevicesAddModal.svelte';
   import StaticOnGateway from '../components/StaticOnGateway.svelte';
+  import Loading from '../components/Loading.svelte';
   import { meshMembership, staticLeasePlace } from '../lib/meshMembership';
   import type { DeviceRow } from '../lib/devices';
   import {
@@ -273,13 +274,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-36"></div>
-      <div class="skel u-h-36"></div>
-      <div class="skel u-h-36"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

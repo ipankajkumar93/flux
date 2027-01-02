@@ -6,6 +6,7 @@
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
   import { getWan, isCgnatIp, isPrivateIp } from '../lib/net';
   import { loadUpnp, saveUpnp, type UpnpState } from '../lib/upnp';
   import { toast } from '../lib/toast';
@@ -58,7 +59,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('upnp.letGamesAndAppsOpen', 'Let games and apps open ports automatically, and inspect active leases.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-80"></div></div></div>
+  <Loading />
 {:else if error || !data}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else if !data.installed}

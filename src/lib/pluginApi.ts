@@ -66,10 +66,17 @@ export interface PluginAPI {
     /** Puts Flux's own Wireless Backhaul card into `slot`; the same card moves when called again. */
     placeBackhaul: (slot: HTMLElement) => void;
   };
+  /**
+   * Shows Flux's own "Loading…" at the end of `into`, in the size of what came the last time. Added in API v1: feature-detect
+   * before use. Call the returned function right after the real content took its place.
+   */
+  showLoading: (into: HTMLElement, at: string, label?: string) => () => void;
 }
 
 /** `cards`: parts of Flux's own interface a plugin may place; PluginHost supplies them (this file has no UI). */
-export function makeApi(cards: Pick<PluginAPI['mesh'], 'placeBackhaul'> = { placeBackhaul: () => {} }): PluginAPI {
+export function makeApi(
+  cards: Pick<PluginAPI['mesh'], 'placeBackhaul'> & Pick<PluginAPI, 'showLoading'> = { placeBackhaul: () => {}, showLoading: () => () => {} }
+): PluginAPI {
   return {
     version: PLUGIN_API_VERSION,
     ubus: {
@@ -86,6 +93,7 @@ export function makeApi(cards: Pick<PluginAPI['mesh'], 'placeBackhaul'> = { plac
     ask,
     copy: { leaveNetwork: LEAVE_NETWORK },
     navigate: go,
+    showLoading: cards.showLoading,
     getTheme: () => get(theme),
     mesh: {
       syncAdopted: () => autoSyncGatewayMesh(),

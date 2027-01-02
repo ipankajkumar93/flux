@@ -20,6 +20,7 @@
   import { loadWireless, loadCountryList, type WifiRadio } from '../../lib/wireless';
   import type { UbusClient } from '../../lib/ubus';
   import Notice from '../Notice.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -206,7 +207,7 @@
     {syncBackAfterMutation}
   />
 {:else if loadingWifi}
-  <div class="skel u-h-140"></div>
+  <Loading at="ap-wi-fi" />
 {:else if !radios.length}
   <p class="hint">{tr('apWifiTab.noWirelessRadiosReportedBy', 'No wireless radios reported by this beacon.')}</p>
 {:else}

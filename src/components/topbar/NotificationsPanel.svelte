@@ -5,6 +5,7 @@
   import { session } from '../../lib/stores';
   import { alertChipText, updateChipVersion, updateRowHint, type AlertRouter } from '../../lib/topbarView';
   import { refreshFleetUpdateChecks, type FleetRouterUpdateStatus } from '../../lib/update';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     /** Routers without a root password; '' is this one. */
@@ -64,7 +65,7 @@
       {/each}
     {/if}
     {#if $fleetAuditState.loading && !hasReport && !pendingUpdates.length}
-      <span class="hint">{tr('notificationsPanel.scanningGatewayBeacons', 'Scanning Gateway & Beacons…')}</span>
+      <Loading at="notifications" line label={tr('notificationsPanel.scanningGatewayBeacons', 'Scanning Gateway & Beacons…')} />
     {:else if alertRouters.length > 0}
       {#if pendingUpdates.length > 0}
         <div class="notif-sec-lbl">{tr('notificationsPanel.configHealthAlerts', 'Config Health Alerts')}</div>

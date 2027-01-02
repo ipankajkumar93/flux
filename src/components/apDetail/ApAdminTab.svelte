@@ -11,6 +11,7 @@
   import { getVolatileAuthCreds } from '../../lib/ubus';
   import { hostnameProblem, passwordProblem } from '../../lib/validate';
   import LoadFailed from '../LoadFailed.svelte';
+  import Loading from '../Loading.svelte';
   import { signInBeacon } from '../../lib/beaconSession';
   import { bumpDeviceConfig, session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
@@ -127,7 +128,7 @@
 </script>
 
 {#if loadingAdmin}
-  <div class="skel u-h-120"></div>
+  <Loading at="ap-admin" />
 {:else}
   {#if !adminSys}
     <div class="u-mb-16">

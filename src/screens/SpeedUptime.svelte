@@ -13,6 +13,7 @@
   import SpeedResults from '../components/speed/SpeedResults.svelte';
   import DowntimeLog from '../components/speed/DowntimeLog.svelte';
   import MonitorSettings from '../components/speed/MonitorSettings.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     loadMonitorSnapshot,
     saveMonitorConfig,
@@ -233,12 +234,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-110"></div>
-      <div class="skel u-h-160"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error || !snap}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

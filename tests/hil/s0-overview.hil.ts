@@ -1,5 +1,5 @@
 // Overview against the router itself: cards (OV-01), internet lost (OV-02), ports (OV-03), topology (OV-05), the
-// router pages of the ports card (OV-08), many devices (OV-10), search (OV-11).
+// router pages of the ports card (OV-08), many devices (OV-10), search (OV-11), the order of the cards (OV-12).
 import { test, expect, type Page } from '@playwright/test';
 import { AP, changedConfigs, configSnapshot, sh, uciChanges, waitFor } from './lib/router';
 import { DUT, ON_AP, expectColumn, rowId, uplinkOf } from './lib/dut';
@@ -119,6 +119,27 @@ test(`@mutate @ov ${rowId('OV-01')} Status cards show the router's own values an
     await expect(page, title).toHaveURL(want);
   }
   proof('OV-01', 'each card opens its page');
+});
+
+test('@ov OV-12 Order of the cards: System before Security and Health, on a wide and a narrow screen', async ({
+  page
+}) => {
+  test.skip(ON_AP, 'Gateway row');
+  await signIn(page, DUT, 'overview');
+  await expect(card(page, 'System')).toBeVisible({ timeout: 30_000 });
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 848 });
+    await expect(main(page).locator('.hcard-title')).toHaveText([
+      'Internet',
+      'Wi-Fi',
+      'Devices',
+      'Speed',
+      'System',
+      'Security',
+      'Health'
+    ]);
+  }
+  proof('OV-12', 'System stands before Security and Health, on a wide and a narrow screen');
 });
 
 test('@mutate @ov OV-02 Internet lost: the card says Offline within 10 s and is Online again without a reload', async ({

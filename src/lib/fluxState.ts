@@ -196,7 +196,7 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
   {
     path: '/etc/flux/netled-gateway',
     where: 'file',
-    holds: 'Adopted AP: what the Gateway last said about the internet status light (off, colour or blink)',
+    holds: 'Adopted AP: what the Gateway last said about the internet status light (off, blinking or steady, and the colours)',
     kept: 'no',
     mustSurvive: true
   },
@@ -276,6 +276,13 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     path: 'flux-privacy',
     where: 'browser-local',
     holds: 'Eye button in the top bar: private details shown or hidden',
+    kept: 'n/a',
+    mustSurvive: false
+  },
+  {
+    path: 'flux-loading-shapes',
+    where: 'browser-local',
+    holds: 'Sizes of the cards per page, for "Loading…" on the next visit; nothing of what was in them',
     kept: 'n/a',
     mustSurvive: false
   },

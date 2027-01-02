@@ -12,6 +12,7 @@
   import IotMasterCard from '../components/iot/IotMasterCard.svelte';
   import IotWifiCard from '../components/iot/IotWifiCard.svelte';
   import IotPolicyPanel from '../components/iot/IotPolicyPanel.svelte';
+  import Loading from '../components/Loading.svelte';
   import { loadIot, type IotNet, type IotPolicy } from '../lib/iot';
   import { iotLuciRows, iotNetDirty, iotPolicyDirty } from '../lib/iotView';
   import {
@@ -163,9 +164,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12"><div class="skel u-h-140"></div></div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

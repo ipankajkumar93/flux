@@ -14,6 +14,7 @@
   import LanPortsRoutesTab from '../components/lan/LanPortsRoutesTab.svelte';
   import LanApplyConfirm from '../components/lan/LanApplyConfirm.svelte';
   import ManagedByGateway from '../components/ManagedByGateway.svelte';
+  import Loading from '../components/Loading.svelte';
   import { gatewayOnlyTabReason } from '../lib/nav';
   import { isAdoptedAp, refreshMeshMembership } from '../lib/meshMembership';
   import type { SegmentsSnapshot } from '../lib/segments';
@@ -285,12 +286,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-40"></div>
-      <div class="skel u-h-140"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error || !cfg}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

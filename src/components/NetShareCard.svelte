@@ -25,6 +25,7 @@
   import ApNodeIdentity from './ApNodeIdentity.svelte';
   import ApSignInNote from './ApSignInNote.svelte';
   import Help from './Help.svelte';
+  import Loading from './Loading.svelte';
 
   interface Props {
     id: ShareId;
@@ -39,6 +40,8 @@
   let aps = $state<MeshTarget[]>([]);
   let shared = $state(false);
   let gateway = $state(false);
+  /** Until the first answer: the card may still come. */
+  let reading = $state(true);
   let states = $state<Record<string, ApNetState>>({});
 
   const asked = $derived(aps.filter((a) => a.signedIn));
@@ -72,6 +75,8 @@
       await askAps();
     } catch {
       aps = []; // the page works without this card
+    } finally {
+      reading = false;
     }
   }
 
@@ -111,7 +116,9 @@
   });
 </script>
 
-{#if gateway && aps.length}
+{#if reading}
+  <Loading at="net-share-{id}" />
+{:else if gateway && aps.length}
   <section class="panel u-mb-18 u-max-w-720" aria-labelledby="share-{id}">
     <div class="panel-b">
       <div class="share-head">

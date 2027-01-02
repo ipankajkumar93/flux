@@ -10,6 +10,7 @@
   import { toast } from '../lib/toast';
   import Help from './Help.svelte';
   import Modal from './Modal.svelte';
+  import Loading from './Loading.svelte';
 
   interface Props {
     id: V6Net;
@@ -21,6 +22,8 @@
 
   let now = $state<V6State | null>(null);
   let failed = $state(false);
+  /** Until the first answer: the card may still come. */
+  let reading = $state(true);
   let makeRoom = $state(false);
 
   const modes = $derived<{ mode: V6Mode; label: string }[]>([
@@ -43,6 +46,8 @@
       failed = false;
     } catch {
       failed = now === null;
+    } finally {
+      reading = false;
     }
   }
 
@@ -81,7 +86,9 @@
   });
 </script>
 
-{#if now || failed}
+{#if reading}
+  <Loading at="net-ipv6-{id}" />
+{:else if now || failed}
   <section class="panel u-mb-18 u-max-w-720" aria-labelledby="v6-{id}">
     <div class="panel-b v6-head" class:v6-wrap={id !== 'guest'}>
       <div class="v6-text">

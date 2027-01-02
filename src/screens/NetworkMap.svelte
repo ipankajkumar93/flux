@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  // Last good Overview data for this tab session: a revisit renders it instantly (no skeleton)
+  // Last good Overview data for this tab session: a revisit renders it instantly (no loading)
   // and refreshes in the background. Cleared on logout; ignored when older than SNAPSHOT_MAX_AGE_MS.
   import { registerLogoutHook as _registerLogoutHook } from '../lib/ubus';
   import type { OverviewSnapshot } from '../lib/overview';
@@ -24,6 +24,7 @@
   import OverviewTopology from '../components/overview/OverviewTopology.svelte';
   import OverviewDetail from '../components/overview/OverviewDetail.svelte';
   import OverviewDevices from '../components/overview/OverviewDevices.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     getBoard,
     getClients,
@@ -264,14 +265,7 @@
 </div>
 
 {#if loading}
-  <div class="home-cards">
-    {#each [1, 2, 3, 4, 5, 6] as n (n)}
-      <div class="hcard">
-        <div class="skel u-h-24 u-w-60p"></div>
-        <div class="skel u-h-16"></div>
-      </div>
-    {/each}
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">
@@ -298,8 +292,8 @@
       restrictedDevices={flagSummary.restrictedDevices}
       {latestSpeedTest}
     />
-    <OverviewSecurityHealth {hw} {flagSummary} />
     <OverviewSystemCard {sys} {board} {hw} />
+    <OverviewSecurityHealth {hw} {flagSummary} />
   </div>
 
   {#if sortedPorts.length || fleet.portPages.length > 1}

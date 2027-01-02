@@ -7,6 +7,7 @@
   import LedAddForm from '../components/leds/LedAddForm.svelte';
   import InternetLight from '../components/leds/InternetLight.svelte';
   import LedCard from '../components/leds/LedCard.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     loadLeds,
     loadHardwareLeds,
@@ -235,12 +236,7 @@
 </div>
 
 {#if loading}
-  <div class="panel led-col">
-    <div class="panel-b led-skel">
-      <div class="skel led-skel-sm"></div>
-      <div class="skel led-skel-lg"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel led-col">
     <div class="panel-b led-err">
@@ -341,16 +337,6 @@
     max-width: 820px;
     width: 100%;
     margin-inline: auto;
-  }
-  .led-skel {
-    display: grid;
-    gap: 12px;
-  }
-  .led-skel-sm {
-    height: 64px;
-  }
-  .led-skel-lg {
-    height: 120px;
   }
   .led-err {
     text-align: center;

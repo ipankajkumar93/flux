@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { mount, onMount, onDestroy, unmount, untrack } from 'svelte';
+  import { flushSync, mount, onMount, onDestroy, unmount, untrack } from 'svelte';
   import { makeApi } from '../lib/pluginApi';
   import type { FluxPlugin } from '../lib/plugins';
+  import Loading from './Loading.svelte';
 
   interface Props {
     plugin: FluxPlugin;
@@ -30,7 +31,16 @@
     if (card) void unmount(card);
     card = cardEl = null;
   }
-  const api = makeApi({ placeBackhaul });
+  function showLoading(into: HTMLElement, at: string, label?: string): () => void {
+    const shown = mount(Loading, { target: into, props: { at: `plugin-${at}`, ...(label ? { label } : {}) } });
+    flushSync(); // it measures its place now, before the plugin goes on
+    let gone = false;
+    return () => {
+      if (!gone) void unmount(shown);
+      gone = true;
+    };
+  }
+  const api = makeApi({ placeBackhaul, showLoading });
 
   function remount(p: FluxPlugin) {
     if (!container || mountedId === p.id) return;

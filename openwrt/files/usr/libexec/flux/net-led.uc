@@ -6,21 +6,22 @@
 //   net-led.uc lights   the lights made from the LED names on stdin (tests/fixtures/net-led-lights.json)
 //
 // On by default. /etc/config/flux, section netled, all optional:
-//   enabled 0 = off · style colour|blink · dark 1 = keep the light off ("Turn all LEDs off")
-//   main = the LED that blinks, or one LED that can show every colour
+//   enabled 0 = off · style colour (blinks slowly) | steady (the same colours, always on) · dark 1 = keep the light off
+//   ("Turn all LEDs off"). Up to 0.4.2 there was also style blink: one colour on every light. It counts as colour now.
+//   main = the LED of a light with one colour, or one LED that can show every colour
 //   list leds = every LED of that light; the ones a state does not use are kept off
 // Without main it picks the light that suits best, but never one that has an LED rule: only the owner may decide that.
 //
 // An Adopted AP takes on/off, style and colours from its Gateway (public call flux.mesh identity, field light) and
 // uses its own light. The last answer is kept in /etc/flux/netled-gateway for when the Gateway cannot be asked.
 //
-//             colour (unless chosen)                          blink
+//             colour (unless chosen)                          a light with one colour
 //   online    green                                           steady
 //   nonet     yellow with a yellow LED, else blue, else       slow blink   connected, but no internet
 //             red+green
 //   down      red                                             fast blink   no connection to the router in front
-// Every colour blinks slowly. colour_online, colour_nonet and colour_down choose another one (COLOUR below); one that
-// this light cannot make counts as not chosen.
+// Every colour blinks slowly, or stays on with style steady. colour_online, colour_nonet and colour_down choose another
+// one (COLOUR below); one that this light cannot make counts as not chosen.
 //
 // It changes no settings. An LED is written only when it does not already show what it should, so the light is
 // also right again after OpenWrt's own LED service has run.
@@ -45,7 +46,7 @@ const ORIG = RUN + '/flux-netled.orig';   // the lights before Flux touched them
 const LOCK = RUN + '/flux-netled.lock';
 const TEST = RUN + '/flux-netled.test';   // a test is showing: the service waits
 
-const HEARD = (getenv('FLUX_LED_KEEP') || '/etc/flux') + '/netled-gateway'; // off | blink | colour | colour:green,blue,red
+const HEARD = (getenv('FLUX_LED_KEEP') || '/etc/flux') + '/netled-gateway'; // off | colour | steady | steady:green,blue,red
 
 const EVERY = 10, AGAIN = 3;              // seconds between checks: all well / something is wrong
 const IDLE = 60;                          // nothing to show it on
@@ -155,7 +156,7 @@ function config() {
 	for (let x in STATES) chosen[x] = s['colour_' + x];
 	let target = c.get('flux', 'monitor', 'probe_target'), m = c.get_all('flux', 'mesh') || {};
 	return {
-		on: s.enabled != '0', style: s.style == 'blink' ? 'blink' : 'colour', dark: s.dark == '1' || off,
+		on: s.enabled != '0', style: s.style == 'steady' ? 'steady' : 'colour', dark: s.dark == '1' || off,
 		main: led('main'), leds: all, multi, can, chosen,
 		targets: isHost(target) && index(TARGETS, target) < 0 ? [target, ...TARGETS] : TARGETS,
 		gateway: m.role == 'agent' && m.mode != 'monitor' && match(m.gateway_ip || '', /^[0-9.]{7,15}$/) ? m.gateway_ip : null,
@@ -168,7 +169,10 @@ function config() {
 const now = () => clock(true)[0];
 const CALL = '{"jsonrpc":"2.0","id":1,"method":"call","params":["00000000000000000000000000000000","flux.mesh","identity",%s]}';
 let asked = null; // when
-let plain = false; // the Gateway's Flux does not know the question about colours yet
+// What it asks for. A Gateway with an older Flux refuses a question it does not know: then the next one, and the first
+// again after RETRY seconds, because it may have been updated.
+const QUESTIONS = [{ colours: true, steady: true }, { colours: true }, {}], RETRY = 600;
+let question = 0, refused = 0;
 
 // Pairing (flux-mesh, mesh-pair.uc): with a key only an answer signed by this router's own Gateway counts.
 function pairing(what) {
@@ -185,22 +189,22 @@ function signed(nonce, reply) {
 function askGateway(c) {
 	let kid = access(PAIR) ? pairing('kid') : '', nonce = kid ? pairing('nonce') : '';
 	for (let scheme in ['https', 'http']) {
-		let q = kid ? { nonce, kid } : {};
-		if (!plain) q.colours = true;
+		let q = { ...(kid ? { nonce, kid } : {}), ...QUESTIONS[question] };
 		let call = sprintf(CALL, sprintf('%J', q));
 		// The address has only digits and dots (config()).
 		let p = popen(`${FETCH} -q -T 3 --no-check-certificate --header='Content-Type: application/json' --post-data='${call}' -O - ${scheme}://${c.gateway}/ubus 2>/dev/null`);
 		let r = null;
 		try { r = json(p.read('all')); } catch (e) {}
 		p?.close();
-		if (!plain && r?.result?.[0] == 2) { // invalid argument
-			plain = true;
+		if (question < length(QUESTIONS) - 1 && r?.result?.[0] == 2) { // invalid argument
+			question++;
+			refused = now();
 			return askGateway(c);
 		}
 		let d = r?.result?.[1];
 		if (type(d) != 'object') continue;
 		if (kid && !signed(nonce, d)) return null;
-		return d.role == 'controller' && d.mesh_id == c.mesh && match('' + d.light, /^(off|blink|colour(:[a-z]+,[a-z]+,[a-z]+)?)$/) ? d.light : null;
+		return d.role == 'controller' && d.mesh_id == c.mesh && match('' + d.light, /^(off|blink|(colour|steady)(:[a-z]+,[a-z]+,[a-z]+)?)$/) ? d.light : null;
 	}
 	return null;
 }
@@ -210,6 +214,7 @@ function follow(c) {
 	let last = trim(readfile(HEARD) || '');
 	if (asked == null || now() - asked >= ASK) {
 		asked = now();
+		if (question && asked - refused >= RETRY) question = 0;
 		let light = askGateway(c);
 		if (light && light != last) {
 			mkdir(getenv('FLUX_LED_KEEP') || '/etc/flux');
@@ -218,7 +223,7 @@ function follow(c) {
 		}
 	}
 	c.on = last != 'off';
-	c.style = last == 'blink' ? 'blink' : 'colour';
+	c.style = match(last, /^steady/) ? 'steady' : 'colour';
 	let said = split(split(last, ':')[1] || '', ',');
 	for (let i = 0; i < length(STATES); i++) c.chosen[STATES[i]] = said[i];
 	return c;
@@ -276,10 +281,13 @@ function together(leds) {
 	}
 	return false;
 }
+function glow(leds) {
+	for (let n in leds) steady(n, full(n));
+}
 // A colour: blinks slowly. An LED that cannot blink stays on: its colour says enough.
 function pulse(leds) {
 	if (length(filter(leds, canBlink)) < length(leds)) {
-		for (let n in leds) steady(n, full(n));
+		glow(leds);
 		return;
 	}
 	let going = (n) => active(n) == 'timer' && get(n, 'delay_on') == '' + SLOW && get(n, 'delay_off') == '' + SLOW;
@@ -301,23 +309,22 @@ function mix(led, want) {
 	for (let c in split(get(led, 'multi_index'), /[ \n]+/)) push(out, index(want, c) >= 0 ? top : '0');
 	let line = join(' ', out);
 	if (get(led, 'multi_intensity') != line) put(led, 'multi_intensity', line);
-	pulse([led]);
 }
 const coloursOf = (c) => length(c.can) ? stateColours(c.can, !c.multi && ledsFor(c.leds, 'yellow')?.[0] != ledsFor(c.leds, 'red')?.[0], c.chosen) : null;
 
-// Shows a state. Returns how: 'colour', 'blink', 'dark', or '' when this router has none of the LEDs.
+// Shows a state. Returns how: 'colour', 'steady', 'blink' (a light with one colour), 'dark', or '' when this router has
+// none of the LEDs.
 function show(c, state) {
 	if (!length(c.leds)) return '';
 	let lit = [], how = 'dark', colour = coloursOf(c)?.[state];
-	if (!c.dark && c.style == 'colour' && colour) {
+	if (!c.dark && colour) {
 		lit = c.multi ? [c.main] : ledsFor(c.leds, colour);
 		if (c.multi) mix(c.main, COLOUR[colour]);
-		else {
-			// First the ones it does not use: two colours never mix, not even for a moment.
-			for (let n in c.leds) if (index(lit, n) < 0) steady(n, 0);
-			pulse(lit);
-		}
-		how = 'colour';
+		// First the ones it does not use: two colours never mix, not even for a moment.
+		for (let n in c.leds) if (index(lit, n) < 0) steady(n, 0);
+		if (c.style == 'steady') glow(lit);
+		else pulse(lit);
+		how = c.style;
 	} else if (!c.dark) {
 		let n = c.main || c.leds[0];
 		if (state == 'online') steady(n, full(n));

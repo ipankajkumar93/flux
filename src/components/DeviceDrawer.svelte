@@ -61,6 +61,7 @@
   } from '../lib/limitChanges';
   import { nodeNameOf } from '../lib/nodeNames';
   import ApSignInNote from './ApSignInNote.svelte';
+  import Loading from './Loading.svelte';
   import type { UbusClient } from '../lib/ubus';
   import { isIpv4 } from '../lib/validate';
   import { failText, toast } from '../lib/toast';
@@ -316,8 +317,7 @@
       </div>
 
       {#if loading && !row}
-        <div class="skel u-h-56"></div>
-        <div class="skel u-h-140"></div>
+        <Loading at="device" inline />
       {:else if !row}
         <p class="hint">{tr('deviceDrawer.deviceDetailsNotFound', 'Device details not found.')}</p>
       {:else}

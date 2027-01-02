@@ -22,6 +22,7 @@
   import { scan, type ScanResult } from '../lib/repeater';
   import { toast } from '../lib/toast';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let st = $state<ApState | null>(null);
   let loading = $state(true);
@@ -134,12 +135,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-80"></div>
-      <div class="skel u-h-180"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error || !st}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

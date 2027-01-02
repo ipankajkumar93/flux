@@ -12,6 +12,7 @@
   import GuestMasterCard from '../components/guest/GuestMasterCard.svelte';
   import GuestWifiCard from '../components/guest/GuestWifiCard.svelte';
   import GuestIpPanel from '../components/guest/GuestIpPanel.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     loadGuestState,
     renumberGuestSubnet,
@@ -185,9 +186,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12"><div class="skel u-h-140"></div></div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

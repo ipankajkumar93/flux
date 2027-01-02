@@ -6,6 +6,7 @@
   import { getDevices, getWan } from '../lib/net';
   import { theme } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
+  import Loading from '../components/Loading.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import TrafficStats from '../components/traffic/TrafficStats.svelte';
   import TrafficTable from '../components/traffic/TrafficTable.svelte';
@@ -279,11 +280,12 @@
   onMount(() => {
     void sample();
     timer = setInterval(sample, SAMPLE_MS);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw()) : null;
-    if (ro && canvas) ro.observe(canvas);
-    return () => {
-      ro?.disconnect();
-    };
+  });
+  $effect(() => {
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => draw());
+    ro.observe(canvas);
+    return () => ro.disconnect();
   });
   onDestroy(() => {
     clearInterval(timer);
@@ -300,6 +302,8 @@
 
 {#if error}
   <div class="panel"><div class="panel-b u-c-crit-text">{error}</div></div>
+{:else if !lastSampleAt}
+  <Loading />
 {:else}
   <TrafficStats {curDown} {curUp} {peak} {selected} {isWan} />
 

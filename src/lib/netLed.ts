@@ -13,7 +13,8 @@ import { meshTargets } from './meshTargets';
 import { findExternalUciChanges, uciAdd, uciApply, uciDelete, uciRevert, uciSet } from './ubus';
 
 export type NetLedState = 'online' | 'nonet' | 'down';
-export type NetLedStyle = 'colour' | 'blink';
+/** The colour of a state blinks slowly ('colour') or stays on ('steady'). A light with one colour always tells by blinking. */
+export type NetLedStyle = 'colour' | 'steady';
 export const NET_LED_STATES: readonly NetLedState[] = ['online', 'nonet', 'down'];
 
 /** A colour and the LEDs that make it together, unless the light has an LED of that very colour (OWN). */
@@ -45,7 +46,7 @@ export interface StatusLight {
   leds: string[];
   /** It can show at least green, yellow and red. */
   colour: boolean;
-  /** The LED that blinks when colours are not used. */
+  /** The LED of a light with one colour, or the one that stands for this light. */
   main: string;
   /** The colours it can show; empty when it has only one. */
   can: NetLedColour[];
@@ -175,10 +176,13 @@ export function lightLabel(l: StatusLight): string {
 export const lightOf = (lights: StatusLight[], main: string): StatusLight | undefined =>
   lights.find((l) => l.leds.includes(main));
 
+/** Anything else is from Flux up to 0.4.2, which also had 'blink' (one colour on every light). */
+const readStyle = (v: unknown): NetLedStyle => (v === 'steady' ? 'steady' : 'colour');
+
 const readSetting = (s: UciSection | undefined): NetLedSetting => ({
   on: s?.enabled !== '0',
   dark: s?.dark === '1',
-  style: s?.style === 'blink' ? 'blink' : 'colour',
+  style: readStyle(s?.style),
   main: typeof s?.main === 'string' ? s.main : '',
   colours: readColours((c) => s?.[`colour_${c}`])
 });
@@ -231,7 +235,7 @@ export async function readNetLedNow(): Promise<NetLedNow | null> {
     state: j.shows === 'off' ? 'off' : state,
     works: j.shows !== '',
     gateway: typeof j.gateway === 'string' ? j.gateway : '',
-    style: j.style === 'blink' ? 'blink' : 'colour',
+    style: readStyle(j.style),
     main: typeof j.main === 'string' ? j.main : '',
     colours: readColours((s) => colours?.[s]),
     can: NET_LED_COLOURS.filter((c) => can.includes(c))
@@ -259,13 +263,12 @@ export async function saveNetLed(
   follow: { budgetMs: number; stepMs: number } = FOLLOW
 ): Promise<void> {
   await assertNoForeignChanges();
-  const use: NetLedStyle = light.colour ? style : 'blink';
   const want = stateColours(light, colours);
   const auto = stateColours(light);
   const chosen = light.colour && NET_LED_STATES.some((s) => want[s] !== auto[s]);
   const cur = (await getUciConfig('flux').catch(noUciIfMissing)).netled;
   const values: Record<string, string | string[]> = {
-    ...(on === null ? {} : { enabled: on ? '1' : '0', style: use }),
+    ...(on === null ? {} : { enabled: on ? '1' : '0', style }),
     main: light.main,
     leds: light.leds
   };
@@ -291,7 +294,7 @@ export async function saveNetLed(
       if (now?.main !== light.main || !now.works) return false;
       if (on === null) return true;
       const same = NET_LED_STATES.every((s) => now.colours[s] === want[s] || !now.can.includes(want[s]));
-      return now.style === use && (use === 'blink' || same);
+      return now.style === style && (!light.colour || same);
     },
     follow.budgetMs,
     follow.stepMs

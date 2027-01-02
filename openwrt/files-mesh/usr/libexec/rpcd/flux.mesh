@@ -1754,7 +1754,7 @@ case "$1" in
 {
   "info": {},
   "status": {},
-  "identity": { "ip": "", "join_id": "", "joined": 0, "nonce": "", "at": "", "kid": "", "colours": false },
+  "identity": { "ip": "", "join_id": "", "joined": 0, "nonce": "", "at": "", "kid": "", "colours": false, "steady": false },
   "check_gateway": {},
   "nodes": { "refresh": true },
   "new_join_code": {},
@@ -1855,17 +1855,18 @@ EOF
 				# Internet status light: Adopted APs do the same as their Gateway (net-led.uc).
 				if [ "$i_role" = "controller" ]; then
 					i_light="$(uci -q get $CFG.netled.style 2>/dev/null)"
-					[ "$i_light" = "blink" ] || i_light="colour"
+					# An access point with an older Flux does not ask for "steady" and blinks in the same colours.
+					[ "$i_light" = "steady" ] && [ "$(jsonfilter -s "$q_in" -e '@.steady' 2>/dev/null)" = "true" ] || i_light="colour"
 					[ "$(uci -q get $CFG.netled.enabled 2>/dev/null)" = "0" ] && i_light="off"
 					# With the colours it shows, for an access point that asks for them ("colour:green,blue,red").
-					if [ "$i_light" = "colour" ] && [ "$(jsonfilter -s "$q_in" -e '@.colours' 2>/dev/null)" = "true" ]; then
+					if [ "$i_light" != "off" ] && [ "$(jsonfilter -s "$q_in" -e '@.colours' 2>/dev/null)" = "true" ]; then
 						i_cols=""
 						for i_s in online nonet down; do
 							i_c="$(jsonfilter -i /tmp/flux-netled.json -e "@.colours.$i_s" 2>/dev/null)"
 							case "$i_c" in ""|*[!a-z]*) i_cols=""; break ;; esac
 							i_cols="$i_cols,$i_c"
 						done
-						[ -n "$i_cols" ] && i_light="colour:${i_cols#,}"
+						[ -n "$i_cols" ] && i_light="$i_light:${i_cols#,}"
 					fi
 					json_add_string light "$i_light"
 				fi

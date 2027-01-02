@@ -48,7 +48,7 @@ export async function manageTab(page: Page, tab: ManageTab): Promise<void> {
   await openRoute(page, `beacons/${AP}/${tab}`);
   const t = main(page).getByRole('tab', { name: LABEL[tab], exact: typeof LABEL[tab] === 'string' });
   await expect(t, `Manage > ${tab}`).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
-  await expect(main(page).locator('.skel')).toHaveCount(0, { timeout: 60_000 });
+  await expect(main(page).locator('.skel, .loading-box')).toHaveCount(0, { timeout: 60_000 });
 }
 
 /** One band's panel on the Wi-Fi / Radio Tuning tab. */

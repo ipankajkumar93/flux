@@ -27,7 +27,8 @@ test('ApOverviewTab: port poll skips while a previous poll is still running', ()
 test('LED Config: cards, loading and error share the centred 820px column (a lone card is not page-wide)', () => {
   const s = readFileSync('src/screens/Leds.svelte', 'utf8');
   assert.match(s, /\.led-col,\s*\.led-grid \{\s*max-width: 820px;\s*width: 100%;\s*margin-inline: auto;/);
-  assert.equal((s.match(/class="panel led-col"/g) ?? []).length, 2);
+  assert.equal((s.match(/class="panel led-col"/g) ?? []).length, 1);
+  assert.match(s, /<Loading \/>/, 'loading takes the place and size of the cards (e2e/loading.spec.ts)');
 });
 
 test('DeviceDrawer: unsaved drafts are guarded on close, Escape and navigation; saves report success', () => {

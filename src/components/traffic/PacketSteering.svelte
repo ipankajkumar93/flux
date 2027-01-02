@@ -7,10 +7,13 @@
   import { session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import Help from '../Help.svelte';
+  import Loading from '../Loading.svelte';
 
   let info = $state<SteeringState | null>(null);
   let mode = $state<SteeringMode>('auto');
   let failed = $state('');
+  /** Until the first answer: the card may still come. */
+  let reading = $state(true);
   let busy = $state(false);
 
   const single = $derived(info?.cores === 1);
@@ -44,6 +47,8 @@
       failed = '';
     } catch (e) {
       failed = errorText(e, tr('steering.loadFailed', 'Could not read the packet steering setting.'));
+    } finally {
+      reading = false;
     }
   }
   onMount(load);
@@ -100,6 +105,8 @@
       </select>
     </div>
   </div>
+{:else if reading}
+  <Loading />
 {/if}
 
 <style>

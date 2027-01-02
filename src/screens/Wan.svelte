@@ -27,6 +27,7 @@
   import { mtuWarning, pingText, pppoeFailureReason, wanDiff, wanLuciRows, type DiffRow } from '../lib/wanView';
   import { applyWanRun } from '../lib/wanRun';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let cfg = $state<WanCfg | null>(null);
   let live = $state<WanStatus | null>(null);
@@ -221,12 +222,7 @@
 {/if}
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-40"></div>
-      <div class="skel u-h-140"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error || !cfg}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

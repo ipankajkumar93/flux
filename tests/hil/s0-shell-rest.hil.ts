@@ -1,5 +1,6 @@
 // The frame around the pages, the parts that need more than a page: the cable of this computer (SHELL-10), Escape in every
-// dialog (SHELL-13), the Gateway without its mesh package (SHELL-20), motion (SHELL-22).
+// dialog (SHELL-13), the Gateway without its mesh package (SHELL-20), motion (SHELL-22),
+// loading (SHELL-23).
 import { expect, test, type Page } from '@playwright/test';
 import { DUT, ON_AP, expectColumn } from './lib/dut';
 import { onLan } from './lib/laptop';
@@ -243,4 +244,82 @@ test('@shellrest SHELL-22 What opens comes in smoothly, closes at once, and stan
     await calm.close();
   }
   proof('SHELL-22', 'with "less motion" set on the device nothing moves');
+});
+
+test('@shellrest SHELL-23 What loads says so in the size of what comes, on every page', async ({ page }) => {
+  test.setTimeout(900_000);
+  // Looks at every frame: on a fast router "Loading…" is gone before a test could ask for it.
+  await page.addInitScript(() => {
+    type Seen = { empty: string[]; box: { x: number; w: number } | null };
+    const w = window as unknown as { hilLoad: Seen };
+    w.hilLoad = { empty: [], box: null };
+    const look = () => {
+      const all = document.querySelectorAll<HTMLElement>('.main .panel, .main .hcard, .main .tile, .main .skel');
+      for (const el of all) {
+        const r = el.getBoundingClientRect();
+        const says = el.innerText.trim() || el.querySelector('svg, canvas, input, img, .spin');
+        if (r.height >= 8 && r.width >= 8 && !says && !w.hilLoad.empty.includes(el.className)) w.hilLoad.empty.push(el.className);
+      }
+      const card = document.querySelector('.main .loading-card')?.getBoundingClientRect();
+      if (card?.width) w.hilLoad.box = { x: Math.round(card.x), w: Math.round(card.width) };
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  type Seen = { empty: string[]; box: { x: number; w: number } | null };
+  const taken = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { hilLoad: unknown };
+      const got = w.hilLoad;
+      w.hilLoad = { empty: [], box: null };
+      return got;
+    }) as Promise<Seen>;
+  await signIn(page, DUT, 'overview');
+  const empty: string[] = [];
+  const endless: string[] = [];
+  for (const route of ALL_ROUTES) {
+    await taken();
+    await openRoute(page, route);
+    await expect(main(page).locator('.loading-box'), route)
+      .toHaveCount(0, { timeout: 45_000 })
+      .catch(() => void endless.push(route));
+    const got = await taken();
+    if (got.empty.length) empty.push(`${route}: ${got.empty.join(', ')}`);
+  }
+  expect(empty).toEqual([]);
+  proof('SHELL-23', 'no page shows an empty card while it reads from the router');
+  expect(endless).toEqual([]);
+  proof('SHELL-23', 'no page is left with Loading after the answers are there');
+
+  const off: string[] = [];
+  let compared = 0;
+  for (const route of ['ipv6', 'administration', 'services-tasks', 'firewall-offload']) {
+    await openRoute(page, route);
+    await expect(main(page).locator('.loading-box')).toHaveCount(0, { timeout: 45_000 });
+    await page.waitForTimeout(3000); // the size is remembered
+    await openRoute(page, 'diagnostics');
+    await taken();
+    await openRoute(page, route);
+    await expect(main(page).locator('.loading-box')).toHaveCount(0, { timeout: 45_000 });
+    const { box } = await taken();
+    if (!box) continue; // it was there at once
+    compared++;
+    const real = await main(page)
+      .locator('.panel, .hcard')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: Math.round(r.x), w: Math.round(r.width) })));
+    if (!real.some((r) => Math.abs(r.x - box.x) <= 6 && Math.abs(r.w - box.w) <= 20)) off.push(`${route}: ${JSON.stringify(box)}`);
+  }
+  expect(compared, 'pages that showed a loading card').toBeGreaterThan(0);
+  expect(off).toEqual([]);
+  proof('SHELL-23', 'on the second visit the loading card has the place and width of the real one');
+
+  await openRoute(page, 'devices');
+  await main(page).locator('.devtable tbody tr td').first().click({ position: { x: 12, y: 12 } }); // the name cell
+  const drawer = page.getByRole('dialog', { name: 'Device details' });
+  await expect(drawer).toBeVisible();
+  // At once: the words or the device, not a bare title (the title alone has 16 letters).
+  await expect.poll(async () => (await drawer.innerText()).trim().length, { timeout: 1000 }).toBeGreaterThan(22);
+  await expect(drawer.locator('.loading-box')).toHaveCount(0, { timeout: 30_000 });
+  expect((await drawer.innerText()).trim().length).toBeGreaterThan(40);
+  proof('SHELL-23', 'the side window of a device is never empty and ends with the device');
 });

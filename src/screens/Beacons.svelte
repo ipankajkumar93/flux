@@ -22,6 +22,7 @@
   import { refreshFleetUpdateChecks } from '../lib/update';
   import { enrichLivePeerHostnames } from '../lib/beaconsLive';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     BEACONS_POLL_MS,
     managedFromNode,
@@ -253,8 +254,10 @@
     <Notice>{clockBanner.message}</Notice>
   {/if}
 
-  {#if loading || !meshInstalled}
-    <BeaconsInfoPanel kind={loading ? 'loading' : 'not-installed'} {isMonitoredAgent} {load} />
+  {#if loading}
+    <Loading />
+  {:else if !meshInstalled}
+    <BeaconsInfoPanel kind="not-installed" {isMonitoredAgent} {load} />
   {:else if meshStatus?.role === 'controller'}
     <BeaconsAddRouter bind:meshStatus bind:showAddRouter bind:pairMode bind:joinCode />
     <ReadyToAdoptCard onAdopted={() => load(true, false)} />

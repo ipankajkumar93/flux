@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // The "erase this network's passwords" choice of every dialog in which an access point leaves the network.
   import PasswordInput from '../PasswordInput.svelte';
+  import Loading from '../Loading.svelte';
   import { newPasswordProblem, type SharedPassword } from '../../lib/beaconErase';
 
   interface Props {
@@ -35,7 +36,7 @@
     {/if}
   </p>
   {#if shared === null}
-    <p class="hint u-m-6-0-0">{tr('eraseSecrets.checking', 'Checking its admin password…')}</p>
+    <Loading at="erase-secrets" line label={tr('eraseSecrets.checking', 'Checking its admin password…')} />
   {:else if shared === 'own'}
     <p class="hint u-m-6-0-0">{tr('eraseSecrets.own', 'It has its own admin password, which stays.')}</p>
   {:else}

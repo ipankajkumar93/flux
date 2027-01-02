@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import PrivateNumbers from '../PrivateNumbers.svelte';
   import Icon from '../Icon.svelte';
+  import Loading from '../Loading.svelte';
   import { bandName, type Client } from '../../lib/net';
   import { fetchIsolatedBeaconClients } from '../../lib/fleet';
   import { kickClient, wake } from '../../lib/devices';
@@ -74,7 +75,7 @@
   </button>
 </div>
 {#if loadingClients}
-  <div class="skel u-h-100"></div>
+  <Loading at="ap-clients" />
 {:else if !clients.length}
   <p class="hint">{tr('apClientsTab.noDevicesAreConnectedTo', 'No devices are connected to this router right now.')}</p>
 {:else}

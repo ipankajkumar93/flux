@@ -7,6 +7,7 @@
   import { findExternalUciChanges } from '../lib/ubus';
   import { fetchPendingDiffs, applyPendingChanges, discardPendingChanges, type DiffLine } from '../lib/uciTx';
   import { toast } from '../lib/toast';
+  import Loading from './Loading.svelte';
 
   let reviewOpen = $state(false);
   let diffs = $state<DiffLine[]>([]);
@@ -124,7 +125,7 @@
         </div>
       </div>
       {#if loading}
-        <p class="hint">{tr('changesBar.readingStagedChangesFromThe', 'Reading staged changes from the router…')}</p>
+        <Loading at="pending-changes" inline label={tr('changesBar.readingStagedChangesFromThe', 'Reading staged changes from the router…')} />
       {:else if !diffs.length}
         <p class="hint">{tr('changesBar.noPendingUciChangesRemain', 'No pending UCI changes remain on this session.')}</p>
       {:else}

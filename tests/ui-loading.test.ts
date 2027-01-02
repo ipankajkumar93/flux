@@ -65,7 +65,8 @@ test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch 
     assert.match(s, /ontouchstart=\{\(\) => prefetchRoute\(/, f);
   }
   const lazy = read('src/components/LazyScreen.svelte');
-  assert.match(lazy, /setTimeout\(\(\) => \{ if \(run === seq && !comp\) showSkeleton = true; \}, 150\)/, 'no skeleton flicker under 150 ms');
+  assert.match(lazy, /<h1>\{\$pageMeta\.title\}<\/h1>[\s\S]*<Loading at="\{placeNow\(\)\}:page" \/>/, 'the title and the size of the page while its code comes');
+  assert.match(read('src/app.css'), /animation:loading-in var\(--move\) ease-out \.1s backwards/, 'a quick answer never shows it');
   assert.match(lazy, /failure === 'updated' \? 'Reload' : 'Retry'/);
   assert.match(lazy, /guardNavigation\(\(\) => location\.reload\(\)\)/, 'Retry after a failed module reloads (unsaved edits guarded)');
 });

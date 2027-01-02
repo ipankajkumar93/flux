@@ -22,6 +22,7 @@
   import { latestOf } from '../../lib/snapshotCopies';
   import { session } from '../../lib/stores';
   import SnapshotRestore from './SnapshotRestore.svelte';
+  import Loading from '../Loading.svelte';
 
   const uid = $props.id();
   let snaps = $state<SnapshotMeta[]>([]);
@@ -126,7 +127,7 @@
   </div>
   <div class="panel-b">
     {#if loading}
-      <div class="skel snp-skel"></div>
+      <Loading at="snapshots" inline />
     {:else if loadError}
       <div class="snp-err">
         <p role="alert">{loadError}</p>
@@ -209,9 +210,6 @@
     flex-wrap: wrap;
     gap: 8px;
     margin-left: auto;
-  }
-  .snp-skel {
-    height: 140px;
   }
   .snp-err {
     display: grid;

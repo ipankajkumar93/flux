@@ -12,6 +12,7 @@ Mark each item ✅ VERIFIED (with the command/source), ⚠️ UNVERIFIED (with t
       the slow run finds tests and screens that only work when everything is fast.
 - [ ] Hardware test sheet: rows for what is new (normal use, edge, failure, conflict with other features), `retest: <why>` on rows whose
       feature changed, their cases in `cases.json`, a `proof()` test per case, then `npm run sheet` (the user's `AUDIT/TEST-SHEET.xlsx` matches; `npm test` checks it). `AUDIT/GEMINI-HANDOVER.md` still true. UI controls added or renamed: `npm run sheet:ui` (about 10 min) lists the new ones.
+- [ ] UI that reads from the router: it shows `Loading.svelte` while it waits, never an empty card (design language §11). New page or layout: `npm run shapes`.
 - [ ] `npm run build:gz` succeeds, and the gzip size is within budget (report the size and the delta).
 - [ ] `npm run build:demo` succeeds (mock UI parity).
 - [ ] `sh -n` for every edited shell/rpcd file. `node --check` for every edited plugin JS file.

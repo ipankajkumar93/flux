@@ -2,6 +2,7 @@
   // Whether each Adopted access point has the Gateway's Wi-Fi schedules (U-SCHED-AP).
   import ApNodeIdentity from '../ApNodeIdentity.svelte';
   import ApSignInNote from '../ApSignInNote.svelte';
+  import Loading from '../Loading.svelte';
   import { nodeBadge } from '../../lib/fleet';
   import { tr } from '../../lib/i18n';
   import type { MirrorOutcome } from '../../lib/wifiScheduleMesh';
@@ -31,7 +32,7 @@
     {/if}
   </div>
   {#if checking && rows.length === 0}
-    <p class="hint">{tr('wifisched.apsChecking', 'Checking access points…')}</p>
+    <Loading at="schedule-access-points" line label={tr('wifisched.apsChecking', 'Checking access points…')} />
   {:else}
     <ApSignInNote nodes={rows.filter((r) => r.signIn)} disabled={busy || checking} {onSignedIn}>
       {tr('wifisched.signInWhy', 'These schedules are not copied there until you sign in.')}
@@ -91,7 +92,7 @@
     font-size: 13px;
     font-weight: 600;
   }
-  .wsa > .hint {
+  .wsa > :global(.loading-box) {
     margin: 0;
   }
   .wsa-list {

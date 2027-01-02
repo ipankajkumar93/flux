@@ -26,6 +26,7 @@
   import type { UbusClient } from '../../lib/ubus';
   import LoadFailed from '../LoadFailed.svelte';
   import Notice from '../Notice.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -139,8 +140,7 @@
 </script>
 
 {#if swLoading && !swList}
-  <div class="skel u-h-72 u-mb-14"></div>
-  <div class="skel u-h-140"></div>
+  <Loading at="ap-software" />
 {:else}
   <div class="u-flex u-items-center u-justify-space-between u-gap-12 u-mb-14 u-flex-wrap">
     <div class="u-flex u-items-center u-gap-14 u-flex-1 u-min-w-220">

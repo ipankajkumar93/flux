@@ -14,6 +14,7 @@
   import { startRollbackConfirm } from '../lib/confirm';
   import { registerUnsavedGuard } from '../lib/unsaved';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let data: DmzState = $state({ enabled: false, host: '', redirectId: null });
   let clients = $state<Client[]>([]);
@@ -116,7 +117,7 @@
 </div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
+  <Loading />
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

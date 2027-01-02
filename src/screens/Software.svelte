@@ -27,6 +27,7 @@
   import { errorText } from '../lib/errors';
   import { fluxUpdateState, refreshFleetUpdateChecks, shouldAutoCheckUpdate } from '../lib/update';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let fw = $state<FwInfo | null>(null);
   let list = $state<SoftwareList>({ available: false, managed: false, pm: null, packages: [] });
@@ -136,12 +137,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-64"></div>
-      <div class="skel u-h-140"></div>
-    </div>
-  </div>
+  <Loading />
 {:else}
   <div class="panel u-mb-18">
     <div class="panel-b u-flex u-items-center u-gap-16 u-flex-wrap">

@@ -11,6 +11,7 @@
   import Icon from '../components/Icon.svelte';
   import Notice from '../components/Notice.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let features = $state<Feature[]>([]);
   let allow = $state('');
@@ -90,7 +91,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('networkProtection.networkWideAdBlockingMalicious', 'Network-wide ad blocking, malicious IP protection, and custom domain allow/block lists.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-90"></div></div></div>
+  <Loading />
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

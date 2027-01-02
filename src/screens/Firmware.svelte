@@ -22,6 +22,7 @@
   import SnapshotPackages from '../components/firmware/SnapshotPackages.svelte';
   import SnapshotsPanel from '../components/firmware/SnapshotsPanel.svelte';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let info = $state<FwInfo | null>(null);
   let keepList = $state('');
@@ -161,7 +162,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('firmware.backUpSettingsUpgradeOpenwrt', 'Back up settings, upgrade OpenWrt firmware, or reset to factory defaults.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-80"></div><div class="skel u-h-120"></div></div></div>
+  <Loading />
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

@@ -27,6 +27,7 @@
   import WifiScheduleEditor from './WifiScheduleEditor.svelte';
   import WifiScheduleRow from './WifiScheduleRow.svelte';
   import WifiScheduleApStatus from './WifiScheduleApStatus.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     networks: { ssid: string; network: string }[];
@@ -197,7 +198,7 @@
 
   <div class="panel-b">
     {#if loading && schedules.length === 0}
-      <div class="skel ws-skel"></div>
+      <Loading at="wifi-schedules" inline />
     {:else if error}
       <p class="ws-err" role="alert">
         {error} <button class="link-btn" type="button" onclick={load}>{tr('common.retry', 'Retry')}</button>
@@ -364,8 +365,5 @@
   .ws-list {
     display: grid;
     gap: 10px;
-  }
-  .ws-skel {
-    height: 120px;
   }
 </style>

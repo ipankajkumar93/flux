@@ -16,6 +16,7 @@
 
   import Icon from '../Icon.svelte';
   import SnapshotSource from './SnapshotSource.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     latestId: string;
@@ -92,7 +93,7 @@
   {#if error}
     <p class="sc-err" role="alert">{error}</p>
   {:else if !usb}
-    <p class="hint">{tr('firmware.usbChecking', 'Looking for USB drives…')}</p>
+    <Loading at="snapshot-usb" line label={tr('firmware.usbChecking', 'Looking for USB drives…')} />
   {:else if usb.targets.length === 0}
     <p class="hint">
       {tr(

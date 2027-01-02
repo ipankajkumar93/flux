@@ -13,7 +13,7 @@ import { getDeviceStatusBadges, type DeviceStatusBadge } from './devices';
 export const TOPOLOGY_POLL_MS = 5000;
 /** Every 12th light poll also re-reads the board and every node (about once a minute). */
 export const FULL_NODE_SCAN_EVERY = 12;
-/** A session snapshot older than this is ignored (the page loads with a skeleton instead). */
+/** A session snapshot older than this is ignored (the page shows that it is loading instead). */
 export const SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
 /** Hardware telemetry before (or without) a reply. */
 export const EMPTY_TELEMETRY: HardwareTelemetry = { ports: [], conntrackCount: null, conntrackMax: null, tempC: null };

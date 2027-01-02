@@ -177,6 +177,12 @@
   "a window that closes is gone at once and opens again right away",
   "with \"less motion\" set on the device nothing moves"
  ],
+ "SHELL-23": [
+  "no page shows an empty card while it reads from the router",
+  "on the second visit the loading card has the place and width of the real one",
+  "the side window of a device is never empty and ends with the device",
+  "no page is left with Loading after the answers are there"
+ ],
  "OV-01": [
   "Internet: state, address and gateway as netifd says",
   "Wi-Fi: radios on air and network name",
@@ -230,6 +236,9 @@
   "says when nothing matches",
   "a row opens the device panel",
   "finds by the access point a device is on"
+ ],
+ "OV-12": [
+  "System stands before Security and Health, on a wide and a narrow screen"
  ],
  "DEV-01": [
   "Wi-Fi device: Pause, Block, Kick and Wake; the buttons follow the state at once",
@@ -3124,7 +3133,7 @@
  "NL2": [
   "the router in front answers but not the internet: state No internet, not Offline",
   "another colour for each state is shown on the LED",
-  "one-colour style: a slow blink instead of a colour",
+  "Steady: the same colour for no internet, always on",
   "internet back: the state follows by itself"
  ],
  "NL3": [
@@ -3132,6 +3141,13 @@
   "it works without a sign-in to R2",
   "on R2 the card says Managed by Gateway",
   "R2 out of the mesh: it uses its own setting again"
+ ],
+ "NL6": [
+  "Steady: the chosen colour is on without blinking, also one made by two LEDs",
+  "Test shows all three colours without blinking",
+  "Steady is kept after the light restarts and after Turn all LEDs off and on",
+  "Blinking again: the same colour blinks slowly",
+  "One colour saved by an older Flux: shown as Blinking, in the chosen colours"
  ],
  "NL5": [
   "a change on the Gateway changes nothing on the Monitored AP",

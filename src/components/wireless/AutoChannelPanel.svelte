@@ -23,6 +23,7 @@
   import ApSignInNote from '../ApSignInNote.svelte';
   import Help from '../Help.svelte';
   import Icon from '../Icon.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     /** The channel of this router changed: the page scans again. */
@@ -139,6 +140,9 @@
       </button>
     </div>
   </div>
+  {#if loading && !routers.length}
+    <Loading at="automatic-channel" inline />
+  {:else}
   <div class="panel-b">
     {#if error}
       <p class="u-c-crit-text u-m-0">{error}</p>
@@ -258,6 +262,7 @@
         </tbody>
       </table>
     </div>
+  {/if}
   {/if}
 </div>
 

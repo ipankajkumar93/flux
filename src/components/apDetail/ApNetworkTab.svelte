@@ -13,6 +13,7 @@
   import { session } from '../../lib/stores';
   import { UbusError, type UbusClient } from '../../lib/ubus';
   import LoadFailed from '../LoadFailed.svelte';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -102,7 +103,7 @@
 </script>
 
 {#if loadingNet}
-  <div class="skel u-h-100"></div>
+  <Loading at="ap-network" />
 {:else}
   {#if readFailed}
     <LoadFailed

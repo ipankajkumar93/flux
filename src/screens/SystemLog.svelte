@@ -12,6 +12,7 @@
   import Icon from '../components/Icon.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import Loading from '../components/Loading.svelte';
 
   /** Poll period, shared by the timer and its <AutoRefreshBadge> countdown. */
   const LOG_FOLLOW_MS = 3000;
@@ -124,7 +125,9 @@
   <button class:active={tab === 'routes-arp'} onclick={() => switchTab('routes-arp')}>{tr('systemLog.routesArp', 'Routes & ARP')}</button>
 </div>
 
-{#if tab === 'routes-arp'}
+{#if tab === 'routes-arp' && loading && !routes.length && !arpRows.length}
+  <Loading />
+{:else if tab === 'routes-arp'}
   <div class="panel u-mb-16">
     <div class="panel-h"><h2>{tr('systemLog.activeRoutes', 'Active Routes')} <span class="cnt-pill">{routes.length}</span></h2></div>
     <div class="u-ox-auto"><table class="clients">
@@ -166,7 +169,7 @@
     </div>
 
     {#if loading}
-      <div class="panel-b u-c-muted u-text-center u-p-40">{tr('systemLog.readingLog', 'Reading log…')}</div>
+      <Loading inline label={tr('systemLog.readingLog', 'Reading log…')} />
     {:else if error}
       <div class="panel-b u-c-crit-text">{error}</div>
     {:else if tab === 'system-log'}

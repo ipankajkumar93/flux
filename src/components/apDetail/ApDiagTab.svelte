@@ -10,6 +10,7 @@
   import { errorText } from '../../lib/errors';
   import { session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
+  import Loading from '../Loading.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -74,7 +75,7 @@
 </script>
 
 {#if loadingDiag}
-  <div class="skel u-h-100"></div>
+  <Loading at="ap-diagnostics" />
 {:else}
   <div class="form-row">
     <div class="lbl">

@@ -336,7 +336,7 @@ test('@mutate @prot PROT-05 Own domain lists: web address, wildcard, umlaut, 500
   await page.reload();
   await expect(main(page).locator('h1').first()).toBeVisible({ timeout: 40_000 });
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
-  await expect(main(page).locator('.skel')).toHaveCount(0, { timeout: 40_000 });
+  await expect(main(page).locator('.skel, .loading-box')).toHaveCount(0, { timeout: 40_000 });
   const field = area(page, 'Always block domains');
   const save = main(page).getByRole('button', { name: 'Save domain lists' });
   const canWipe =

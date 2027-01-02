@@ -7,6 +7,7 @@
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import AutoChannelPanel from '../components/wireless/AutoChannelPanel.svelte';
+  import Loading from '../components/Loading.svelte';
   import { channelWeight, overlapShare, sameBlock, type PickBand } from '../lib/channelPick';
   import { IwinfoScan, callChecked, type WirelessRadio } from '../lib/schemas';
   import { wirelessStatus } from '../lib/net';
@@ -157,6 +158,9 @@
       {/if}
     </div>
     <div class="panel-b">
+      {#if scanning && !channelLoad.length}
+        <Loading at="channel-congestion" inline label={tr('channelScanner.scanningAirwaves', 'Scanning airwaves…')} />
+      {:else}
       <div class="ch-grid">
         {#each channelLoad as c, ki (ki)}
           <div class="ch-col">
@@ -166,6 +170,7 @@
           </div>
         {/each}
       </div>
+      {/if}
     </div>
   </div>
 

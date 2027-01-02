@@ -17,6 +17,7 @@
   import { go, session } from '../lib/stores';
   import { toast } from '../lib/toast';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let vnstat = $state<VnstatData | null>(null);
   let perdev = $state<PerDeviceData | null>(null);
@@ -123,7 +124,7 @@
 </div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-140"></div></div></div>
+  <Loading />
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

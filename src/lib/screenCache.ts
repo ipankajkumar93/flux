@@ -1,5 +1,5 @@
 // Lazy screen modules: a synchronous cache (so revisiting a screen renders instantly instead of
-// flashing a skeleton through an {#await}) plus intent-based prefetch (nav hover/focus/touch).
+// flashing "Loading…" through an {#await}) plus intent-based prefetch (nav hover/focus/touch).
 import { tr } from './i18n';
 import { HUBS } from './nav';
 import type { Component } from 'svelte';

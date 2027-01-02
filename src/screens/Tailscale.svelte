@@ -11,6 +11,7 @@
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
   import { errorText } from '../lib/errors';
   import { loadTailscale, setTailscaleOptions, tailscaleUp, tailscaleDown, type TsStatus } from '../lib/tailscale';
   import { findCgnatUplinkIp } from '../lib/net';
@@ -91,7 +92,7 @@
 </div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-80"></div></div></div>
+  <Loading />
 {:else if !st.installed}
   <NotInstalled feature={tr('tailscale.tailscale', 'Tailscale')} pkg="tailscale" then={tr('tailscale.thenComeBackHereTo', 'then come back here to sign in.')} detail={st.reason || ''} />
 {:else}

@@ -16,6 +16,7 @@
   import { SEGMENTS_LUCI_ROWS } from '../lib/segmentsView';
   import { session } from '../lib/stores';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let snap = $state<SegmentsSnapshot | null>(null);
   let loading = $state(true);
@@ -148,12 +149,7 @@
 {/if}
 
 {#if loading && !snap}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-40"></div>
-      <div class="skel u-h-140"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if snap}
   {#each snap.warnings as w, i (i)}
     <Notice>{w}</Notice>

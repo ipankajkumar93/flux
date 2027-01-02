@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What the internet status light shows in one colour and what it means; the current state is marked.
+  // What a light with only one colour shows for each state and what it means; the current state is marked.
   import { tr } from '../../lib/i18n';
   import { NET_LED_STATES, type NetLedState } from '../../lib/netLed';
 

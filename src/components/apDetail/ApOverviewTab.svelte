@@ -4,6 +4,7 @@
   import { onDestroy, untrack } from 'svelte';
   import PrivateNumbers from '../PrivateNumbers.svelte';
   import PortRack from '../PortRack.svelte';
+  import Loading from '../Loading.svelte';
   import { POLL_MS } from '../../lib/defaults';
   import { portActivity, sortPorts } from '../../lib/portView';
   import { clientLabelForMac } from '../../lib/overview';
@@ -130,7 +131,7 @@
 </script>
 
 {#if loading}
-  <div class="skel u-h-120"></div>
+  <Loading at="ap-overview" />
 {:else}
   <div class="tiles u-cols-repeat-auto-fit-minmax-145-1fr u-mb-16">
     <div class="tile">

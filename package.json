@@ -28,6 +28,7 @@
     "e2e": "npm run build:demo && playwright test",
     "e2e:slow": "npm run build:demo && E2E_SLOW=6 playwright test",
     "hil": "playwright test -c playwright.hil.config.ts",
+    "shapes": "node scripts/loading-shapes.mjs",
     "sheet": "python3 -I scripts/hil/test-sheet.py",
     "sheet:ui": "npm run build:demo && playwright test -c playwright.sheet.config.ts && npm run sheet -- --ui"
   },

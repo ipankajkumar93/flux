@@ -23,6 +23,7 @@ Baseline: `openwrt-ui-quality` (security, architecture, scope, DoD). Visual rule
 
 ## 1. Honest state
 - Every async action has loading / success / error / timeout states. No silent failures, no endless spinners.
+- **Loading: always `Loading.svelte`, never an empty card** (page, tab, card, dialog, side window, menu; old and new). `references/design-language.md` §11.
 - Show success only after the backend confirms **and** the re-read state matches.
 - Keep `staged`, `applied-pending-confirm`, `confirmed`, `rolled back` and `failed` visibly distinct (`ConfirmApply`, `ChangesBar`).
 - Destructive actions: a confirmation that states the concrete consequence in plain language.

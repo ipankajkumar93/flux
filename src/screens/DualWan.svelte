@@ -7,6 +7,7 @@
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import Modal from '../components/Modal.svelte';
+  import Loading from '../components/Loading.svelte';
   import { loadDualWan, saveDualWan, DualWanReplaceNeeded, type DualWanState } from '../lib/dualwan';
   import { t } from '../lib/i18n';
   import { toast } from '../lib/toast';
@@ -64,7 +65,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('dualWan.useASecondInternetConnection', 'Use a second internet connection for automatic backup, or share the load across both.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
+  <Loading />
 {:else if error || !data}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else if !data.installed}

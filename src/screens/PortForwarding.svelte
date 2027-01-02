@@ -9,6 +9,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import PfFormPanel from '../components/portForward/PfForm.svelte';
   import PfRuleList from '../components/portForward/PfRuleList.svelte';
+  import Loading from '../components/Loading.svelte';
   import { loadForwardContext, loadPortForwards, type ForwardContext, type PortFwd } from '../lib/firewall';
   import { loadReservations, reserveIp, type Reservation } from '../lib/devices';
   import { routerPortLabel, routerPortTaken } from '../lib/dmzRules';
@@ -244,12 +245,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-10">
-      <div class="skel u-h-46"></div>
-      <div class="skel u-h-46"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

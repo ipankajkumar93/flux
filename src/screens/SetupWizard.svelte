@@ -9,6 +9,7 @@
   import WizStepInternet from '../components/setupWizard/WizStepInternet.svelte';
   import WizStepWifi from '../components/setupWizard/WizStepWifi.svelte';
   import WizSummary from '../components/setupWizard/WizSummary.svelte';
+  import Loading from '../components/Loading.svelte';
   import { loadSystem, loadTimezones, normalizeTimezoneChoice, TIMEZONES, type TzEntry } from '../lib/system';
   import { loadWan, type WanCfg } from '../lib/wan';
   import { loadCountryList, loadWireless, bandEncOptions, type WifiRadio } from '../lib/wireless';
@@ -202,7 +203,7 @@
 </div>
 
 {#if loading}
-  <div class="panel u-max-w-860"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-44"></div><div class="skel u-h-44"></div><div class="skel u-h-44"></div></div></div>
+  <Loading />
 {:else if loadError}
   <div class="panel u-max-w-860"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{loadError}</p><button class="btn primary" onclick={() => void init()}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}

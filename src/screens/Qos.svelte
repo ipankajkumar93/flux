@@ -6,6 +6,7 @@
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
   import { SQM_HIGH_MBPS, loadQos, saveQos, sqmMatchesWan, type QosState } from '../lib/qos';
   import { errorText } from '../lib/errors';
   import { toast } from '../lib/toast';
@@ -58,7 +59,7 @@
 <div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('qos.keepVideoCallsGamingAnd', 'Keep video calls, gaming and browsing smooth when the connection is busy, by taming bufferbloat.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
+  <Loading />
 {:else if error || !data}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else if !data.installed}

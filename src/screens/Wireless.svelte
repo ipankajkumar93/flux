@@ -29,6 +29,7 @@
   } from '../lib/wirelessView';
   import { autoSyncGatewayMesh, followRenames, verifyBroadcast, wirelessPreflight } from '../lib/wirelessRun';
   import Notice from '../components/Notice.svelte';
+  import Loading from '../components/Loading.svelte';
 
   let radios = $state<WifiRadio[]>([]);
   let originals = $state<string[]>([]);
@@ -258,12 +259,7 @@
 {/if}
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-40"></div>
-      <div class="skel u-h-180"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

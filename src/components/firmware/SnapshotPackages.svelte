@@ -3,6 +3,7 @@
   import { tr } from '../../lib/i18n';
   import { errorText } from '../../lib/errors';
   import { listPackages } from '../../lib/software';
+  import Loading from '../Loading.svelte';
 
   const TRACKED_PKG_PREFIXES = [
     'flux',
@@ -57,7 +58,7 @@
       )}
     </p>
     {#if phase === 'loading'}
-      <p class="hint sp-none">{tr('common.loading', 'Loading…')}</p>
+      <Loading at="snapshot-packages" line />
     {:else if phase === 'error'}
       <p class="sp-err" role="alert">{err}</p>
     {:else if pkgs.length > 0}

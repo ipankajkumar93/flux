@@ -12,6 +12,7 @@
   import VpnRouting from '../components/vpn/VpnRouting.svelte';
   import WgQrModal from '../components/vpn/WgQrModal.svelte';
   import WgRestartNotice from '../components/vpn/WgRestartNotice.svelte';
+  import Loading from '../components/Loading.svelte';
   import {
     loadVpn,
     createWgServer,
@@ -259,12 +260,7 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b u-grid u-gap-12">
-      <div class="skel u-h-40"></div>
-      <div class="skel u-h-140"></div>
-    </div>
-  </div>
+  <Loading />
 {:else if error}
   <div class="panel">
     <div class="panel-b u-text-center u-p-40">

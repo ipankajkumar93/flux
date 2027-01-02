@@ -24,6 +24,7 @@
   import Modal from '../Modal.svelte';
   import PersonCard from './PersonCard.svelte';
   import PersonForm from './PersonForm.svelte';
+  import Loading from '../Loading.svelte';
   import { monitoredDhcpOff, parentalChangeAllowed } from '../../lib/meshMembership';
 
   let { devices }: { devices: { mac: string; name: string }[] } = $props();
@@ -176,7 +177,7 @@
 
     <div class="panel-b">
       {#if loading && peopleState.people.length === 0}
-        <p class="hint">{tr('common.loading', 'Loading…')}</p>
+        <Loading at="people" inline />
       {:else if error}
         <p class="pp-err">{error}</p>
       {:else if peopleState.people.length === 0 && !showForm}

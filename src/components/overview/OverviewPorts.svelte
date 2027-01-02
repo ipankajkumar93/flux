@@ -7,6 +7,7 @@
   import { fly } from 'svelte/transition';
   import ApSignInNote from '../ApSignInNote.svelte';
   import PortRack from '../PortRack.svelte';
+  import Loading from '../Loading.svelte';
   import { getHardwareTelemetry, type HardwareTelemetry } from '../../lib/net';
   import { portActivity, sortPorts } from '../../lib/portView';
   import { beaconAuthStates, getBeaconClient } from '../../lib/beaconSession';
@@ -116,7 +117,7 @@
         {#if portPage?.self}
           <PortRack ports={sortedPorts} {wanDevice} active={portTrafficActive} {labelForMac} />
         {:else if !np || np.state === 'loading'}
-          <div class="skel u-h-96"></div>
+          <Loading at="ports" inline />
         {:else if np.state === 'locked'}
           <ApSignInNote nodes={locked} onSignedIn={refreshVisible}>
             {tr('overviewPorts.signInWhy', 'Ports there are not shown until you sign in.')}

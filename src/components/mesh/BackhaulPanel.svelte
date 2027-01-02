@@ -23,6 +23,7 @@
   import ApSignInNote from '../ApSignInNote.svelte';
   import Help from '../Help.svelte';
   import Icon from '../Icon.svelte';
+  import Loading from '../Loading.svelte';
 
   const AUTO_MS = 30_000;
   const STEPS: Record<SetupStep, () => string> = {
@@ -191,6 +192,8 @@
         <p class="hint bh-note">
           {tr('backhaul.noAps', 'No access points yet. Add one in Beacons as an Adopted AP first.')}
         </p>
+      {:else if !gateway && loading}
+        <Loading at="backhaul" inline />
       {:else if gateway}
         {#if locked.length}
           <div class="u-mt-14">
